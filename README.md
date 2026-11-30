@@ -24,7 +24,11 @@ Agent 停下来等你时，弹一条 macOS 通知中心横幅：工具审批、a
 
 ```sh
 dsh plugin --profile <profile> add github:wphhyan/dsh-approval-notify
+# 或从 npm 安装
+dsh plugin --profile <profile> add @wphhyan/dsh-approval-notify
 ```
+
+npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无作用域名已被另一个项目占用。
 
 然后启用该 bundle，并 **⌘Q 重启桌面端**（Host 半边的 JS 模块只在重启后换成新的一份）。桌面端的 profile 通常是 `desktop`。
 

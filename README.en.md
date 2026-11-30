@@ -24,7 +24,11 @@ Requires macOS and DSH `>=0.2.2-rc.5 <0.3.0`.
 
 ```sh
 dsh plugin --profile <profile> add github:wphhyan/dsh-approval-notify
+# or install from npm
+dsh plugin --profile <profile> add @wphhyan/dsh-approval-notify
 ```
+
+The npm name is `@wphhyan/dsh-approval-notify`; the unscoped `dsh-approval-notify` name belongs to another project.
 
 Then enable the bundle, and restart the desktop app (⌘Q) so the Host half loads its module generation. On desktop the profile is usually `desktop`; find it in **Settings → Plugins**.
 
