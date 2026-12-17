@@ -36,7 +36,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 ## 它会做什么
 
-- **横幅可点击**：插件自带一个约 600 KB 的 `DSH Notify` 小应用（源码在 `helper/`，构建脚本可复现），从它自己的身份发送横幅；点一下横幅就把 DSH 切到前台（DSH 没在运行时用官方 `dsh://open` 拉起），只有 `dsh web` 在跑时则打开页面。授权只在设置页点「请求通知授权」时请求一次。
+- **横幅可点击，直达来源会话**：插件自带一个约 600 KB 的 `DSH Notify` 小应用（源码在 `helper/`，构建脚本可复现），从它自己的身份发送横幅；点一下横幅会把 DSH 切到前台并打开触发这条通知的会话（DSH 没在运行时用官方 `dsh://open` 拉起，只有 `dsh web` 在跑时则打开页面）。授权只在设置页点「请求通知授权」时请求一次。
 - **提示音可按事件自定义**：默认审批 Glass、提问 Ping、完成 Tink、出错 Basso，可在设置页按事件自由切换 14 种 macOS 系统提示音或单独静音；提示音随横幅交给系统播放，专注模式与静音照常生效。
 - **处理后自动撤回过期横幅**：在 DSH 中同意/拒绝审批或回答 `ask_user_question` 后，自动从通知中心撤回对应的旧横幅（可在设置页开关）。
 - **免打扰时段**：支持自定义 `HH:MM`–`HH:MM`（含跨午夜，如 `23:00`–`08:00`）免打扰时段，静音除测试/自检外的所有通知。
@@ -52,7 +52,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 - **点击切回**关闭（或 helper 缺失）时，退回 `osascript display notification`：无需授权，但 macOS 会把横幅归到 **「脚本编辑器 / Script Editor」** 名下，且不能点击。这条通道始终保留，是兜底。
 - 两种通道都需要系统通知权限与未开启专注模式；被静音时都会静默丢弃。
 - **helper 会复制到稳定目录**：首次使用时复制到 `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` 并向 LaunchServices 注册，插件升级不会让旧横幅点不开；卸载插件后旧横幅仍会失效。
-- **点击只回到 DSH，不会跳到具体会话**：当前 DSH 0.3.0-rc.3 的桌面端只处理 `dsh://open`，Web 客户端也没有会话级 URL 路由，所以没有可用的会话深链接。
+- **点击直达来源会话**：DSH 0.3.0-rc.3 没有会话级深链接，因此 helper 把被点击的横幅标识写入 `~/Library/Application Support/dsh-approval-notify/clicks.jsonl`，Host 把通知标识映射回来源会话并写入 volatile `focusRequest`，前端调用 `uiWorkspace.openSession(sessionId)` 切换会话。审批、提问、出错直达对应会话；多条「完成」合并为一条时直达最近完成的那个会话。自检通知、未知或过期标识只聚焦 DSH；若前端没有 `uiWorkspace` 或会话已不存在，也会安全退回只聚焦。映射只保存在当前 Host 进程内，DSH 重启前的旧横幅只能聚焦。
 - 退出码 0 只代表通知服务**接受了请求**，不代表你看见了：专注模式、在系统设置里把「脚本编辑器」静音、锁屏，都会静默丢弃。插件如实写"已提交"，不假装"已送达"。
 - 仅 macOS。其他平台上工具会报告渠道不可用。
 - 在「完全访问」权限模式下永远不会触发审批提醒：它直接拒绝需要审批的操作，根本不存在要广播的请求。要验证这条通道，切到「只读」或「工作区写入」。

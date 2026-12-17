@@ -14,8 +14,13 @@
 //   dsh-notify --title T [--subtitle S] [--body B] [--sound Glass]
 //              [--activate com.deepseek.dsh] [--focus-url dsh://open]
 //              [--url https://...]
-//              [--identifier key] [--timeout 120]
+//              [--identifier key] [--click-file path] [--timeout 120]
 //   dsh-notify --activate-now --activate com.deepseek.dsh [--url ...]
+//   dsh-notify --simulate-click key [--click-file path]   # diagnostic only
+//
+// A banner click appends {"id":"<notification identifier>","at":<ms>} to the
+// click file before activating DSH. The Host plugin owns the identifier →
+// session mapping and turns that record into in-app session navigation.
 //
 // The posting process stays alive for `--timeout` seconds so a click can be
 // handled, then exits on its own.
@@ -27,14 +32,49 @@
 /// 0 not determined, 1 denied, 2 authorized, 3 provisional, 4 ephemeral.
 static NSString *const kDefaultBundleId = @"com.deepseek.dsh";
 
+/// Shared append-only click log. Kept outside argv because cold-launched clicks
+/// arrive with no posting arguments, so the delegate must know it independently.
+static NSString *defaultClickFile(void) {
+  return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/dsh-approval-notify/clicks.jsonl"];
+}
+
 @interface DSHNotifyDelegate : NSObject <UNUserNotificationCenterDelegate>
 @property (nonatomic, copy) NSString *bundleId;
 @property (nonatomic, copy) NSString *focusUrl;
 @property (nonatomic, copy) NSString *url;
+@property (nonatomic, copy) NSString *clickFile;
 - (void)activateTarget;
+- (void)reportClick:(NSString *)clickId;
 @end
 
 @implementation DSHNotifyDelegate
+
+/// Append one click record for the Host plugin's tail watcher (best effort).
+- (void)reportClick:(NSString *)clickId {
+  if ([clickId length] == 0) return;
+  NSString *target = [self.clickFile length] > 0 ? self.clickFile : defaultClickFile();
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSString *directory = [target stringByDeletingLastPathComponent];
+  [fm createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
+  if (![fm fileExistsAtPath:target]) {
+    [fm createFileAtPath:target contents:nil attributes:@{ NSFilePosixPermissions : @(0600) }];
+  }
+  NSDictionary *record = @{
+    @"id" : clickId,
+    @"at" : @([[NSDate date] timeIntervalSince1970] * 1000.0),
+  };
+  NSData *json = [NSJSONSerialization dataWithJSONObject:record options:0 error:nil];
+  if (json == nil) return;
+  NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:target];
+  if (handle == nil) return;
+  @try {
+    [handle seekToEndOfFile];
+    [handle writeData:json];
+    [handle writeData:[@"\n" dataUsingEncoding:NSUTF8StringEncoding]];
+  } @catch (NSException *exception) {
+  }
+  [handle closeFile];
+}
 
 - (void)activateTarget {
   BOOL running = NO;
@@ -90,6 +130,10 @@ static NSString *const kDefaultBundleId = @"com.deepseek.dsh";
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
     didReceiveNotificationResponse:(UNNotificationResponse *)response
              withCompletionHandler:(void (^)(void))completionHandler {
+  // Record which banner was clicked before activating DSH. This path runs both
+  // in the posting process (warm click) and in a fresh process macOS launches
+  // for a banner whose poster already exited (cold click).
+  [self reportClick:response.notification.request.identifier];
   completionHandler();
   // The system foregrounds this helper for a banner click right after the
   // response. Wait for that switch, then put DSH in front so the user ends up
@@ -150,6 +194,8 @@ int main(int argc, const char *argv[]) {
     NSString *url = nil;
     NSString *urlFile = nil;
     NSString *identifier = nil;
+    NSString *clickFile = nil;
+    NSString *simulateClick = nil;
     NSString *dismissId = nil;
     NSString *reportPath = nil;
     NSString *activateNow = nil;
@@ -166,6 +212,8 @@ int main(int argc, const char *argv[]) {
       else if ((value = valueAfter(args, &i, @"--url")) != nil) url = value;
       else if ((value = valueAfter(args, &i, @"--url-file")) != nil) urlFile = value;
       else if ((value = valueAfter(args, &i, @"--identifier")) != nil) identifier = value;
+      else if ((value = valueAfter(args, &i, @"--click-file")) != nil) clickFile = value;
+      else if ((value = valueAfter(args, &i, @"--simulate-click")) != nil) simulateClick = value;
       else if ((value = valueAfter(args, &i, @"--dismiss")) != nil) dismissId = value;
       else if ((value = valueAfter(args, &i, @"--report")) != nil) reportPath = value;
       else if ((value = valueAfter(args, &i, @"--timeout")) != nil) timeout = [value doubleValue];
@@ -189,6 +237,14 @@ int main(int argc, const char *argv[]) {
     delegate.bundleId = bundleId;
     delegate.focusUrl = focusUrl;
     delegate.url = url;
+    delegate.clickFile = clickFile ?: defaultClickFile();
+
+    // Diagnostic hook: exercise exactly the click record writer without
+    // waiting for a real banner click. Never used by the delivery path.
+    if ([simulateClick length] > 0) {
+      [delegate reportClick:simulateClick];
+      return 0;
+    }
 
     UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
     center.delegate = delegate;

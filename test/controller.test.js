@@ -238,3 +238,67 @@ test('dsh_approval_notify tool returns structured status and renders text', asyn
   assert.match(rendered[0].text, /system tone Glass/)
   h.controller.dispose()
 })
+
+test('banner clicks resolve to the originating session for approvals and questions', async () => {
+  const h = createHarness()
+  const approvalId = await h.controller.announceApproval({
+    callId: 'click-approval',
+    toolName: 'bash',
+    agent: { id: 'session-approval' },
+  })
+  assert.equal(approvalId, 'notif-1')
+  assert.equal(h.controller.handleClick(approvalId), true)
+  let request = JSON.parse(h.config.focusRequest)
+  assert.equal(request.sessionId, 'session-approval')
+  assert.equal(request.kind, '审批')
+  assert.ok(request.nonce.length > 2)
+  const firstNonce = request.nonce
+
+  // Clicking the same live banner again is a fresh navigation request.
+  assert.equal(h.controller.handleClick(approvalId), true)
+  request = JSON.parse(h.config.focusRequest)
+  assert.equal(request.sessionId, 'session-approval')
+  assert.notEqual(request.nonce, firstNonce)
+
+  const questionId = await h.controller.announceQuestion({
+    questions: [{ question: 'Continue?', header: 'Confirm' }],
+    timeout: { id: 'click-question' },
+    agent: { id: 'session-question' },
+  })
+  assert.equal(questionId, 'notif-2')
+  assert.equal(h.controller.handleClick(questionId), true)
+  request = JSON.parse(h.config.focusRequest)
+  assert.equal(request.sessionId, 'session-question')
+  assert.equal(request.kind, '提问')
+
+  // Answered and auto-dismissed banners are forgotten; unknown IDs are ignored.
+  assert.equal(h.controller.dismissIfEnabled(questionId), true)
+  assert.equal(h.controller.handleClick(questionId), false)
+  assert.equal(h.controller.handleClick('notif-does-not-exist'), false)
+  h.controller.dispose()
+})
+
+test('banner clicks resolve to sessions for errors and coalesced finishes', async () => {
+  const h = createHarness()
+  h.controller.onSessionError('session-error', 'boom')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const errorId = h.deliveries.at(-1).id
+  assert.equal(h.controller.handleClick(errorId), true)
+  let request = JSON.parse(h.config.focusRequest)
+  assert.equal(request.sessionId, 'session-error')
+  assert.equal(request.kind, '出错')
+
+  // Two sessions finish inside the merge window; the banner points at the latest one.
+  h.controller.onSessionStatus('session-fin-1', true)
+  h.controller.onSessionStatus('session-fin-2', true)
+  h.controller.onSessionStatus('session-fin-1', false)
+  h.controller.onSessionStatus('session-fin-2', false)
+  await h.controller.flushFinishes()
+  const finish = h.deliveries.at(-1)
+  assert.notEqual(finish.id, errorId)
+  assert.equal(h.controller.handleClick(finish.id), true)
+  request = JSON.parse(h.config.focusRequest)
+  assert.equal(request.sessionId, 'session-fin-2')
+  assert.equal(request.kind, '完成')
+  h.controller.dispose()
+})

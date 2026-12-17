@@ -1013,6 +1013,89 @@ window.__ModuleLoader__.load({
           }
         } catch {}
 
+        // ── Click-through: bring the exact session that raised the banner ──
+        // The native helper writes a click record; the Host maps the notification
+        // identifier to its session and publishes the volatile `focusRequest`
+        // field. Watch it here and use DSH's own workspace navigation service.
+        let lastFocusRequest
+        let focusPollBusy = false
+        let warnedMissingWorkspace = false
+        const openClickedSession = sessionId => {
+          let workspace
+          try {
+            workspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined
+          } catch {}
+          if (workspace === undefined) {
+            try { workspace = ctx.uiWorkspace } catch {}
+          }
+          if (workspace === undefined || typeof workspace.openSession !== 'function') {
+            if (!warnedMissingWorkspace) {
+              warnedMissingWorkspace = true
+              console.warn('[approval-notify] uiWorkspace.openSession is unavailable; notification clicks only focus DSH')
+            }
+            return false
+          }
+          try {
+            workspace.openSession(sessionId)
+            return true
+          } catch (error) {
+            console.warn('[approval-notify] could not open the clicked notification session', error)
+            return false
+          }
+        }
+        const acknowledgeFocus = async (nonce, ok, sessionId) => {
+          try {
+            const settings = remote()?.settings
+            if (settings === undefined || typeof settings.update !== 'function') return
+            await settings.update(NS, {
+              focusAck: JSON.stringify({ nonce, ok, sessionId, at: new Date().toISOString() }),
+            }, undefined)
+          } catch {}
+        }
+        const pollFocusRequest = async () => {
+          if (focusPollBusy) return
+          focusPollBusy = true
+          try {
+            const settings = remote()?.settings
+            if (settings === undefined || typeof settings.describe !== 'function') return
+            const described = unwrapRemote(await settings.describe())
+            const raw = (described?.namespaces ?? []).find(entry => entry?.ns === NS)?.value?.focusRequest
+            const token = typeof raw === 'string' ? raw : ''
+            if (lastFocusRequest === undefined) {
+              lastFocusRequest = token
+              return
+            }
+            if (token === '' || token === lastFocusRequest) return
+            lastFocusRequest = token
+            let request
+            try { request = JSON.parse(token) } catch { return }
+            if (request === null || typeof request !== 'object'
+              || typeof request.sessionId !== 'string' || request.sessionId === '') return
+            const opened = openClickedSession(request.sessionId)
+            await acknowledgeFocus(String(request.nonce ?? ''), opened, request.sessionId)
+          } catch {} finally {
+            focusPollBusy = false
+          }
+        }
+        try {
+          if (typeof ctx.effect === 'function') {
+            ctx.effect(() => {
+              const timer = setInterval(() => { void pollFocusRequest() }, 350)
+              const onFocus = () => { void pollFocusRequest() }
+              window.addEventListener('focus', onFocus)
+              document.addEventListener('visibilitychange', onFocus)
+              void pollFocusRequest()
+              return () => {
+                clearInterval(timer)
+                window.removeEventListener('focus', onFocus)
+                document.removeEventListener('visibilitychange', onFocus)
+              }
+            })
+          } else {
+            void pollFocusRequest()
+          }
+        } catch {}
+
         const Page = props => h(PageView, { ...props, remote, t, locale })
 
         // DSH 0.3.x: the row's configure page on the Plugins page and a
