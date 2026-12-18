@@ -16,7 +16,7 @@ Raises a macOS Notification Center banner at the four moments an agent stops and
 | **Finish** | `api-session/status` — a session stops running and waits for you; skipped while DSH is frontmost | on |
 | **Error** | `api-session/error` — a session or turn failed | on |
 
-The approval and question events are Cordis waterfalls: the plugin listens, announces, and always delegates with `next()`. It never answers, and a missing banner can never block a tool call.
+The approval and question events are Cordis waterfalls: the plugin registers with `prepend` ahead of the gateway forwarding listener, listens, announces, and always delegates with `next()`. It never answers, and a missing banner can never block a tool call.
 
 ## Install
 
@@ -32,7 +32,7 @@ The npm name is `@wphhyan/dsh-approval-notify`; the unscoped `dsh-approval-notif
 
 Then enable the bundle, and restart the desktop app (⌘Q) so the Host half loads its module generation. On desktop the profile is usually `desktop`; find it on the **Plugins** sidebar page.
 
-The market install is the same package: **Plugins → Discover**, search for `dsh-approval-notify`, install, enable, restart.
+The market install is the same package: **Plugins → Marketplace** (or **Discover** if the custom plugin index extension is enabled), search for `dsh-approval-notify`, install, enable, restart.
 
 ## What you get
 
@@ -40,19 +40,21 @@ The market install is the same package: **Plugins → Discover**, search for `ds
 - **Per-event custom alert tones.** Defaults to approval Glass, question Ping, finish Tink, error Basso, and lets you pick from 14 macOS system tones or mute individual event kinds; the system plays the tone with the banner so Focus/mute rules apply naturally.
 - **Auto-dismiss stale banners.** Once you answer an approval or `ask_user_question` in DSH, its stale banner is automatically removed from Notification Center (toggleable in Settings).
 - **Quiet hours (Do Not Disturb).** Configure an `HH:MM`–`HH:MM` window (including overnight ranges like `23:00`–`08:00`) that silences all reminders except test/self-check.
+- **Simplified notification content.** Optionally hide tool names, question text, and session names from banners — useful for privacy while screen-sharing.
 - **Quiet when it should be.** Finish reminders offer three policies (do not skip / skip while DSH is frontmost / only when away); away mode uses system idle time; one finish reminder per session per 5 s; sessions finishing within 4 s merge into one banner; error reminders enforce both per-session and global window caps; the same `callId` is announced once per 3 s.
-- **Settings page** under **Settings → Approval notifications** (or from the **Plugins** sidebar page): status card with live indicator dot, eleven switches, finish-reminder policy, quiet hours, four custom tone selectors, five thresholds, recent 10 notifications history, and six buttons — **Request notification permission**, **Send test notification**, **Self-check**, **Open system notification settings**, **Refresh**, **Reset counters** (two-click confirmation).
+- **Settings page** under **Settings → Approval notifications** (or from the **Plugins** sidebar page): status card with live indicator dot, eleven switches, finish-reminder policy, quiet hours, four custom tone selectors, five thresholds, recent 10 notifications history, and six buttons — **Request notification permission**, **Send test notification**, **Self-check**, **Open system notification settings**, **Refresh**, **Reset counters** (two-click confirmation). Action buttons show a busy state and result feedback while running.
 - **A tool for your agent**: `dsh_approval_notify` with `status`, `test`, and `diagnose`; the old `approval_notify` name stays as an alias so existing prompts keep working.
 - **Copy follows the UI language**: the settings page registers Chinese and English dictionaries with the DSH locale service and switches live; the Host picks its notification, status and tool text from the `clientLocale` the page writes (Chinese for Chinese, English otherwise).
 
 ## Delivery and limitations
 
 - With **clickable** on, the helper posts the banner and macOS shows it as **DSH Notify**; clicking it brings DSH to the front. The permission is requested only by the **Request notification permission** button in the settings page — a notification itself never opens an authorization dialog. Without permission, or after a denial, delivery does not silently fall back to the compatible channel by default (to avoid opening Script Editor on click); turn on **Allow Script Editor fallback** if you want the fallback, and clickable banners resume once you allow DSH Notify in System Settings → Notifications.
-- **Scheduled runs stay quiet by default**: sessions created by `dsh-automation-session-*` (the scheduling plugin) do not raise finish or error reminders, so a broken one-minute task cannot fill the notification center; turn on **Also notify scheduled runs** when you want them.
-- With **clickable** off (or the helper missing), delivery falls back to `osascript display notification`: no permission prompt, but macOS attributes the banner to **Script Editor** (「脚本编辑器」) and it cannot be clicked. That channel stays as the safety net.
-- **The helper is copied to a stable directory**: the first run copies it to `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` and registers it with LaunchServices, so plugin upgrades cannot break older banners; removing the plugin still invalidates them.
+- **Scheduled runs stay quiet by default**: sessions created by `dsh-automation-session-*` (the scheduling plugin) do not raise finish or error reminders, so a broken one-minute task cannot fill the notification center; turn on **Also announce scheduled runs** when you want them.
+- Delivery falls back to `osascript display notification` only when **clickable** is turned off or **Allow Script Editor fallback** is explicitly enabled: no permission prompt, but macOS attributes the banner to **Script Editor** (「脚本编辑器」) and it cannot be clicked. When **clickable** is on and the fallback switch stays off, an unauthorized, failed, or missing helper never posts a Script Editor banner (if sound is on, a single fallback tone is played via `afplay`).
+- Both channels require macOS notification permission and an inactive Focus mode; muted entries are dropped silently.
+- **The helper is copied to a stable directory**: the first run copies it to `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` and registers it with LaunchServices, and plugin upgrades automatically refresh it using the stored version marker so older banners keep working; uninstalling the plugin does not remove that directory automatically, so delete it manually if you want a full cleanup.
 - **A click returns you to DSH, not to one Session**: DSH 0.3.0-rc.4's desktop app only handles `dsh://open`, and the web client has no Session URL routing, so there is no Session deep link to open.
-- Exit code 0 means the notification server **accepted the request**, not that you saw it. Focus modes, muting Script Editor in System Settings, or a locked screen drop it silently, so the plugin reports "submitted" instead of "seen".
+- Exit code 0 means the notification server **accepted the request**, not that you saw it. Focus modes, muting **DSH Notify** (or **Script Editor** for the fallback channel) in System Settings, or a locked screen drop it silently, so the plugin reports "submitted" instead of "seen".
 - macOS only. On other platforms the tool reports the channel as unavailable.
 - Approval reminders never appear under the `full-access` preset: it rejects approval-requiring calls outright, so no request exists to announce. Switch to read-only or workspace-write to exercise that channel.
 - The plugin writes only its own status counters (`plugin-data/dsh-approval-notify/`) and its own volatile config fields. It never edits the profile patch file directly.
@@ -61,28 +63,28 @@ The market install is the same package: **Plugins → Discover**, search for `ds
 
 1. **Settings → Approval notifications → Request notification permission** (or from the **Plugins** sidebar page; once — it shows the single system dialog), then **Send test notification**. If a banner appears, the channel works.
 2. **Self-check** also reports the frontmost app and the tone result.
-3. **Open system notification settings** jumps to the macOS pane; check that **DSH Notify** (or **Script Editor** for the fallback channel) is allowed and that a Focus mode is not on.
+3. **Open system notification settings** jumps to the macOS pane. Note that **DSH Notify** and **DeepSeek Harness** are **two separate entries** in macOS System Settings → Notifications; check that **DSH Notify** (or **Script Editor** for the fallback channel) is allowed and that a Focus mode is not on. After changing permissions, no DSH restart is needed — click **Refresh** on the settings page to re-probe authorization.
 4. Check `~/.dsh/profiles/<profile>/plugin-data/dsh-approval-notify/debug.log` for `notify(...)` lines, and `state.json` for the counters.
 
 ## Implementation
 
 - `lib/controller.js` / `lib/tool.js` / `lib/format.js` / `lib/quiet-hours.js` — Cordis-decoupled orchestration and pure logic layers with full end-to-end unit tests.
-- `lib/notify.js` — launches `helper/DSHNotify.app` via `open -n -g -a` with event-driven `fs.watch` report detection (plus `--dismiss` for stale banners), falling back to AppleScript + `osascript` and `afplay`.
-- `helper/dsh-notify.m` — about 200 lines of Objective-C: deliver through `UNUserNotificationCenter`, keep a run loop alive for the click, then activate `com.deepseek.dsh` or open the web GUI URL; `helper/build.sh` compiles universal (arm64 + x86_64) and ad-hoc signs it.
+- `lib/notify.js` — launches `helper/DSHNotify.app` via `open -n -g -a` with event-driven `fs.watch` report detection (plus `--dismiss` for stale banners); falls back to AppleScript + `osascript` only when click-to-focus is off or `osascriptFallback` is enabled, otherwise plays a fallback tone via `afplay` when sound is enabled.
+- `helper/dsh-notify.m` — about 330 lines of Objective-C: deliver through `UNUserNotificationCenter`, keep a run loop alive for the click, then activate `com.deepseek.dsh` or open the web GUI URL; `helper/build.sh` compiles universal (arm64 + x86_64) and ad-hoc signs it.
 - `lib/system.js` — non-blocking async frontmost-app and idle probes through `lsappinfo` / `ioreg` (5 s cache), plus opening the notification settings pane.
-- `lib/state.js` — atomic counters and last event under `plugin-data`, tolerating an older state document.
+- `lib/state.js` — atomic counters, last event, and the recent 10-entry history under `plugin-data` (tolerating older state documents), with automatic `debug.log` rotation above 64 KB.
 - `client.js` — the settings page, reading and writing this plugin's settings namespace through `ctx.remote.settings`.
 
 ## Development
 
 ```sh
 npm run check   # syntax check with node --check
-npm test        # node:test: pure functions, state document, manifest, helper
+npm test        # node:test: 13 test files (67 tests) covering pure functions, controller, client, state, manifest, and helper
 ```
 
-`helper/build.sh` rebuilds the universal `DSH Notify` helper with clang (macOS plus the Xcode command line tools) and stamps the `package.json` version into `CFBundleShortVersionString`. CI runs the syntax check, the unit tests and a `npm pack` file-list assertion on Ubuntu, plus a macOS job that builds the helper, verifies its signature/version and smoke-tests `--status`.
+`helper/build.sh` rebuilds the universal `DSH Notify` helper with clang (macOS plus the Xcode command line tools) and stamps the `package.json` version into `CFBundleShortVersionString`. CI runs the syntax check, the unit tests and a `npm pack` file-list assertion on Ubuntu, plus a macOS job that builds the helper, verifies its signature/version and smoke-tests `--status`. Pushing a `v*` tag triggers `.github/workflows/publish.yml`, which verifies the tag matches `package.json`, runs checks and tests, and publishes to npm via OIDC Trusted Publishing (with Sigstore provenance).
 
-Helper modes: `--status` prints the notification authorization (0 not determined, 1 denied, 2 allowed), `--request` asks once, `--activate-now --focus-url dsh://open` only focuses the window, and a no-argument launch behaves like clicking an older banner. The web GUI URL travels through a `0600` temp file (`--url-file`, deleted immediately after read; `DSH_NOTIFY_URL` remains supported for manual debugging), never in the process arguments.
+Helper modes: `--status` prints the notification authorization (0 not determined, 1 denied, 2 allowed, 3 provisional, 4 ephemeral), `--request` asks once, `--dismiss <id>` removes a delivered banner, `--activate-now --focus-url dsh://open` only focuses the window, and a no-argument launch behaves like clicking an older banner. The web GUI URL travels through a `0600` temp file (`--url-file`, deleted immediately after read; `DSH_NOTIFY_URL` remains supported for manual debugging), never in the process arguments.
 
 ## License
 
