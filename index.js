@@ -236,8 +236,8 @@ export function apply(ctx, config) {
     }
   }
 
-  ctx.effect(() => ctx.on('approval/request', waterfall(controller.announceApproval)))
-  ctx.effect(() => ctx.on('user-questions/request', waterfall(controller.announceQuestion)))
+  ctx.effect(() => ctx.on('approval/request', waterfall(controller.announceApproval), { prepend: true }))
+  ctx.effect(() => ctx.on('user-questions/request', waterfall(controller.announceQuestion), { prepend: true }))
   ctx.effect(() => ctx.on('api-session/added', emit(controller.rememberSession)))
   ctx.effect(() => ctx.on('api-session/status', emit(controller.onSessionStatus)))
   ctx.effect(() => ctx.on('api-session/error', emit(controller.onSessionError)))

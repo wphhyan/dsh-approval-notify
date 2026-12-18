@@ -9,7 +9,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const clientSource = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
 const indexSource = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
 
-function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', initialClientLocale = 'en', remoteEnvelope = true } = {}) {
+function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', initialClientLocale = 'en', remoteEnvelope = true, localeSnapshot } = {}) {
   let registeredModule = null
   const registeredDictionaries = {}
   const registeredSlots = []
@@ -73,6 +73,7 @@ function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', init
     subscribe() {
       return () => {}
     },
+    ...(localeSnapshot === undefined ? {} : { getLocale: () => localeSnapshot }),
   }
 
   const ctx = {
@@ -193,4 +194,37 @@ test('client.js shows working state and result feedback for action buttons', () 
   }
   assert.match(clientSource, /pendingAction === 'testNow' \? t\('buttonWorking'\)/)
   assert.match(clientSource, /feedbackForAction\(triggered\[0\], latestStatus\)/)
+})
+
+test('client.js reads active locale from DSH 0.3 LocaleSnapshot objects', async () => {
+  const { remoteUpdates } = loadClientPlugin({
+    documentLang: '',
+    navigatorLanguage: 'en-US',
+    initialClientLocale: 'en',
+    localeSnapshot: { active: 'zh', locales: [], revision: 1 },
+  })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(JSON.parse(JSON.stringify(remoteUpdates)), [
+    { ns: 'approval-notify', patch: { clientLocale: 'zh' }, argCount: 3 },
+  ])
+})
+
+test('client.js unwraps every settings.describe() call', () => {
+  const calls = [...clientSource.matchAll(/await settings\.describe\(\)/g)]
+  assert.ok(calls.length >= 4)
+  for (const match of calls) {
+    const prefix = clientSource.slice(Math.max(0, match.index - 20), match.index)
+    assert.ok(prefix.includes('unwrapRemote('), `unwrapped settings.describe() near: ${prefix}`)
+  }
+})
+
+test('index.js prepends approval and question waterfall observers', () => {
+  assert.match(indexSource, /ctx\.on\('approval\/request',\s*waterfall\(controller\.announceApproval\),\s*\{\s*prepend:\s*true\s*\}\)/)
+  assert.match(indexSource, /ctx\.on\('user-questions\/request',\s*waterfall\(controller\.announceQuestion\),\s*\{\s*prepend:\s*true\s*\}\)/)
+})
+
+test('client.js retries locale sync when settings describe is temporarily empty and syncs on page mount', () => {
+  assert.match(clientSource, /scheduleLocaleRetry\(attempt\)/)
+  assert.match(clientSource, /ctx\.inject\(\['locale'\],/)
+  assert.match(clientSource, /onSyncLocale:\s*reportLocale/)
 })

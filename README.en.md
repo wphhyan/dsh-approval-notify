@@ -30,7 +30,7 @@ dsh plugin --profile <profile> add @wphhyan/dsh-approval-notify
 
 The npm name is `@wphhyan/dsh-approval-notify`; the unscoped `dsh-approval-notify` name belongs to another project.
 
-Then enable the bundle, and restart the desktop app (⌘Q) so the Host half loads its module generation. On desktop the profile is usually `desktop`; find it in **Settings → Plugins**.
+Then enable the bundle, and restart the desktop app (⌘Q) so the Host half loads its module generation. On desktop the profile is usually `desktop`; find it on the **Plugins** sidebar page.
 
 The market install is the same package: **Plugins → Discover**, search for `dsh-approval-notify`, install, enable, restart.
 
@@ -41,17 +41,17 @@ The market install is the same package: **Plugins → Discover**, search for `ds
 - **Auto-dismiss stale banners.** Once you answer an approval or `ask_user_question` in DSH, its stale banner is automatically removed from Notification Center (toggleable in Settings).
 - **Quiet hours (Do Not Disturb).** Configure an `HH:MM`–`HH:MM` window (including overnight ranges like `23:00`–`08:00`) that silences all reminders except test/self-check.
 - **Quiet when it should be.** Finish reminders offer three policies (do not skip / skip while DSH is frontmost / only when away); away mode uses system idle time; one finish reminder per session per 5 s; sessions finishing within 4 s merge into one banner; error reminders enforce both per-session and global window caps; the same `callId` is announced once per 3 s.
-- **Settings page** under **Settings → Approval notifications** (or from **Settings → Plugins**): status card with live indicator dot, ten switches, finish-reminder policy, quiet hours, four custom tone selectors, five thresholds, recent 10 notifications history, and six buttons — **Request notification permission**, **Send test notification**, **Self-check**, **Open system notification settings**, **Refresh**, **Reset counters** (two-click confirmation).
+- **Settings page** under **Settings → Approval notifications** (or from the **Plugins** sidebar page): status card with live indicator dot, eleven switches, finish-reminder policy, quiet hours, four custom tone selectors, five thresholds, recent 10 notifications history, and six buttons — **Request notification permission**, **Send test notification**, **Self-check**, **Open system notification settings**, **Refresh**, **Reset counters** (two-click confirmation).
 - **A tool for your agent**: `dsh_approval_notify` with `status`, `test`, and `diagnose`; the old `approval_notify` name stays as an alias so existing prompts keep working.
 - **Copy follows the UI language**: the settings page registers Chinese and English dictionaries with the DSH locale service and switches live; the Host picks its notification, status and tool text from the `clientLocale` the page writes (Chinese for Chinese, English otherwise).
 
 ## Delivery and limitations
 
-- With **clickable** on, the helper posts the banner and macOS shows it as **DSH Notify**; clicking it brings DSH to the front. The permission is requested only by the **Request notification permission** button in the settings page — a notification itself never opens an authorization dialog. Without permission, or after a denial, delivery falls back to the compatible channel automatically (banners still arrive, shown as Script Editor) until you allow DSH Notify in System Settings → Notifications.
+- With **clickable** on, the helper posts the banner and macOS shows it as **DSH Notify**; clicking it brings DSH to the front. The permission is requested only by the **Request notification permission** button in the settings page — a notification itself never opens an authorization dialog. Without permission, or after a denial, delivery does not silently fall back to the compatible channel by default (to avoid opening Script Editor on click); turn on **Allow Script Editor fallback** if you want the fallback, and clickable banners resume once you allow DSH Notify in System Settings → Notifications.
 - **Scheduled runs stay quiet by default**: sessions created by `dsh-automation-session-*` (the scheduling plugin) do not raise finish or error reminders, so a broken one-minute task cannot fill the notification center; turn on **Also notify scheduled runs** when you want them.
 - With **clickable** off (or the helper missing), delivery falls back to `osascript display notification`: no permission prompt, but macOS attributes the banner to **Script Editor** (「脚本编辑器」) and it cannot be clicked. That channel stays as the safety net.
 - **The helper is copied to a stable directory**: the first run copies it to `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` and registers it with LaunchServices, so plugin upgrades cannot break older banners; removing the plugin still invalidates them.
-- **A click returns you to DSH, not to one Session**: DSH 0.3.0-rc.3's desktop app only handles `dsh://open`, and the web client has no Session URL routing, so there is no Session deep link to open.
+- **A click returns you to DSH, not to one Session**: DSH 0.3.0-rc.4's desktop app only handles `dsh://open`, and the web client has no Session URL routing, so there is no Session deep link to open.
 - Exit code 0 means the notification server **accepted the request**, not that you saw it. Focus modes, muting Script Editor in System Settings, or a locked screen drop it silently, so the plugin reports "submitted" instead of "seen".
 - macOS only. On other platforms the tool reports the channel as unavailable.
 - Approval reminders never appear under the `full-access` preset: it rejects approval-requiring calls outright, so no request exists to announce. Switch to read-only or workspace-write to exercise that channel.
@@ -59,7 +59,7 @@ The market install is the same package: **Plugins → Discover**, search for `ds
 
 ## Troubleshooting
 
-1. **Settings → Approval notifications → Request notification permission** (or from **Settings → Plugins**; once — it shows the single system dialog), then **Send test notification**. If a banner appears, the channel works.
+1. **Settings → Approval notifications → Request notification permission** (or from the **Plugins** sidebar page; once — it shows the single system dialog), then **Send test notification**. If a banner appears, the channel works.
 2. **Self-check** also reports the frontmost app and the tone result.
 3. **Open system notification settings** jumps to the macOS pane; check that **DSH Notify** (or **Script Editor** for the fallback channel) is allowed and that a Focus mode is not on.
 4. Check `~/.dsh/profiles/<profile>/plugin-data/dsh-approval-notify/debug.log` for `notify(...)` lines, and `state.json` for the counters.

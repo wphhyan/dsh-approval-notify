@@ -208,7 +208,7 @@ window.__ModuleLoader__.load({
         errorWindowHint: '统计全局出错上限的时间窗口。',
         errorMaxLabel: '全局窗口内最多出错提醒',
         errorMaxHint: '全局上限，防止坏任务刷屏。',
-        hintBanner: '点击切回开启时，横幅由插件自带的小应用「DSH Notify」发送；它和「DeepSeek Harness」在系统通知设置里是两个不同条目，授权只在点「请求通知授权」时请求，通知不会再自己弹授权框。关闭或未授权时显示为「脚本编辑器 / Script Editor」，不能点击。收不到时先看系统设置 → 通知 → DSH Notify 是否打开，再看是否开着专注模式。',
+        hintBanner: '点击切回开启时，横幅由插件自带的小应用「DSH Notify」发送；它和「DeepSeek Harness」在系统通知设置里是两个不同条目，授权只在点「请求通知授权」时请求，通知不会再自己弹授权框。未授权或异常时默认不再自动退回「脚本编辑器」（避免点击横幅误打开脚本编辑器）；如需兼容通道，可手动开启「允许退回『脚本编辑器』通道」。收不到时先看系统设置 → 通知 → DSH Notify 是否打开，再看是否开着专注模式。',
         hintMasterOff: '总开关关着：下面的事件开关保存了也不会发通知。',
         errorChannel: '读取设置通道失败：{reason}',
         errorNoRemote: '客户端拿不到 ctx.remote.settings，页面无法读取状态；请把这条信息反馈给插件作者。',
@@ -296,7 +296,7 @@ window.__ModuleLoader__.load({
         errorWindowHint: 'Time window used for the global error reminder cap.',
         errorMaxLabel: 'Max error reminders per window',
         errorMaxHint: 'A global cap so a broken task cannot flood the notification center.',
-        hintBanner: 'With click-to-focus on, the banner is posted by the bundled "DSH Notify" helper; it is a separate entry from "DeepSeek Harness" in System Settings → Notifications. Permission is requested only by Request notification permission, and a notification never opens an authorization dialog by itself. Off — or unauthorized — falls back to Script Editor, which cannot be clicked. If nothing appears, check that DSH Notify is enabled in System Settings → Notifications and any Focus mode.',
+        hintBanner: 'With click-to-focus on, the banner is posted by the bundled "DSH Notify" helper; it is a separate entry from "DeepSeek Harness" in System Settings → Notifications. Permission is requested only by Request notification permission, and a notification never opens an authorization dialog by itself. When unauthorized or on failure, it does not silently fall back to Script Editor by default (to avoid opening Script Editor on click); turn on "Allow Script Editor fallback" if you want the compatible channel. If nothing appears, check that DSH Notify is enabled in System Settings → Notifications and any Focus mode.',
         hintMasterOff: 'The master switch is off: event switches save, but nothing is sent.',
         errorChannel: 'Settings channel failed: {reason}',
         errorNoRemote: 'ctx.remote.settings is unavailable, so the page cannot read the status; please report this to the plugin author.',
@@ -506,7 +506,7 @@ window.__ModuleLoader__.load({
      * Notification settings page under Settings → Approval notifications (and Plugins row config).
      * @param {object} props - slot props plus the lazy remote resolver and translator.
      */
-    function PageView({ remote, t, locale, view: viewMode }) {
+    function PageView({ remote, t, locale, view: viewMode, onSyncLocale }) {
       const [view, setView] = useState(null)
       const [error, setError] = useState(null)
       const [busy, setBusy] = useState(false)
@@ -548,7 +548,16 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         void load()
-      }, [load])
+        if (typeof onSyncLocale === 'function') {
+          void Promise.resolve(onSyncLocale()).then(changed => {
+            if (changed === true && mountedRef.current && typeof setTimeout === 'function') {
+              setTimeout(() => {
+                if (mountedRef.current) void load()
+              }, 450)
+            }
+          })
+        }
+      }, [load, onSyncLocale])
 
       const feedbackForAction = (action, statusText) => {
         const text = String(statusText ?? '')
@@ -665,7 +674,7 @@ window.__ModuleLoader__.load({
               const patchedEntries = Object.entries(patch)
               let nextView
               for (let attempt = 0; attempt < 3; attempt += 1) {
-                const described = await settings.describe()
+                const described = unwrapRemote(await settings.describe())
                 const candidate = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
                 if (candidate !== undefined) nextView = candidate
                 const patchApplied = nextView !== undefined
@@ -979,41 +988,113 @@ window.__ModuleLoader__.load({
           }
         } catch {}
 
+        let disposed = false
+        let localeRetryTimer = null
+        const resolveLocale = () => {
+          if (locale !== undefined) return locale
+          try {
+            if (typeof ctx.get === 'function') {
+              const service = ctx.get('locale')
+              if (service !== undefined) return service
+            }
+          } catch {}
+          try { return ctx.locale } catch { return undefined }
+        }
+        if (typeof ctx.effect === 'function') {
+          ctx.effect(() => () => {
+            disposed = true
+            if (localeRetryTimer !== null && typeof clearTimeout === 'function') {
+              clearTimeout(localeRetryTimer)
+              localeRetryTimer = null
+            }
+          })
+        }
+
+        const scheduleLocaleRetry = attempt => {
+          if (disposed || attempt >= 2 || typeof setTimeout !== 'function') return
+          if (localeRetryTimer !== null && typeof clearTimeout === 'function') clearTimeout(localeRetryTimer)
+          localeRetryTimer = setTimeout(() => {
+            localeRetryTimer = null
+            void reportLocale(attempt + 1)
+          }, attempt === 0 ? 1500 : 4000)
+        }
+
         /** Mirror the active UI language into the Host so it can localize notifications. */
-        const reportLocale = async () => {
+        const reportLocale = async (attempt = 0) => {
+          if (disposed) return false
           try {
             const settings = remote()?.settings
             if (settings === undefined || typeof settings.describe !== 'function'
-              || typeof settings.update !== 'function') return
+              || typeof settings.update !== 'function') {
+              scheduleLocaleRetry(attempt)
+              return false
+            }
+            const activeLocale = resolveLocale()
+            // `apps/web/index.html` ships `<html lang="en">` until the async
+            // locale plugin activates and calls `syncDocumentLanguage`. Wait
+            // briefly for `locale` on cold start instead of overwriting a saved
+            // `zh` preference with the HTML placeholder.
+            if (activeLocale === undefined && attempt < 2 && typeof setTimeout === 'function') {
+              scheduleLocaleRetry(attempt)
+              return false
+            }
+            const readLocaleId = candidate => {
+              if (typeof candidate === 'string') return candidate
+              if (candidate !== null && typeof candidate === 'object' && typeof candidate.active === 'string') {
+                return candidate.active
+              }
+              return ''
+            }
             const language = String(
-              locale?.current
-              || locale?.locale
-              || (typeof locale?.getLocale === 'function' ? locale.getLocale() : '')
+              readLocaleId(activeLocale?.current)
+              || readLocaleId(activeLocale?.locale)
+              || (typeof activeLocale?.getLocale === 'function' ? readLocaleId(activeLocale.getLocale()) : '')
+              || (typeof activeLocale?.getSnapshot === 'function' ? readLocaleId(activeLocale.getSnapshot()) : '')
               || (typeof document !== 'undefined' ? document.documentElement?.lang : '')
               || (typeof navigator !== 'undefined' ? navigator.language : '')
               || '',
             )
             const next = language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
             const described = unwrapRemote(await settings.describe())
-            const current = (described?.namespaces ?? []).find(entry => entry?.ns === NS)?.value?.clientLocale
-            if (current !== next) unwrapRemote(await settings.update(NS, { clientLocale: next }, undefined))
-          } catch {}
+            const entry = (described?.namespaces ?? []).find(item => item?.ns === NS)
+            if (entry === undefined) {
+              scheduleLocaleRetry(attempt)
+              return false
+            }
+            const current = entry.value?.clientLocale
+            if (current !== next) {
+              unwrapRemote(await settings.update(NS, { clientLocale: next }, undefined))
+              return true
+            }
+            return false
+          } catch {
+            scheduleLocaleRetry(attempt)
+            return false
+          }
         }
-        reportLocale()
+        void reportLocale()
         try {
           if (locale !== undefined && typeof locale.subscribe === 'function' && typeof ctx.effect === 'function') {
             ctx.effect(() => locale.subscribe(() => { void reportLocale() }))
+          } else if (locale === undefined && typeof ctx.inject === 'function') {
+            ctx.inject(['locale'], child => {
+              locale = child.locale
+              if (typeof child.locale?.subscribe === 'function') {
+                child.effect(() => child.locale.subscribe(() => { void reportLocale() }))
+              }
+              void reportLocale()
+            })
           }
         } catch {}
         try {
           if (typeof MutationObserver === 'function' && typeof ctx.effect === 'function') {
-            const observer = new MutationObserver(reportLocale)
+            const observer = new MutationObserver(() => { void reportLocale() })
             observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] })
             ctx.effect(() => () => observer.disconnect())
           }
         } catch {}
 
-        const Page = props => h(PageView, { ...props, remote, t, locale })
+        const Page = props => h(PageView, { ...props, remote, t, locale, onSyncLocale: reportLocale })
 
         // DSH 0.3.x: the row's configure page on the Plugins page and a
         // Settings navigation entry. Both receive the standard slot props.

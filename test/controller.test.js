@@ -238,3 +238,28 @@ test('dsh_approval_notify tool returns structured status and renders text', asyn
   assert.match(rendered[0].text, /system tone Glass/)
   h.controller.dispose()
 })
+
+test('switching clientLocale re-renders cached banner and skip notes in the active language', async () => {
+  const h = createHarness({
+    now: new Date(2026, 11, 14, 23, 30, 0).getTime(),
+    config: { clientLocale: 'en', quietHoursEnabled: true, quietHoursStart: '23:00', quietHoursEnd: '08:00' },
+  })
+  await h.controller.runTest()
+  await h.controller.announceApproval({ callId: 'c-lang', toolName: 'bash' })
+  await h.controller.refresh('activate')
+  assert.match(h.config.details, /submitted to Notification Center/)
+  assert.match(h.config.details, /silenced during quiet hours/)
+  assert.match(h.config.details, /does not fall back to Script Editor by default/)
+
+  h.config.clientLocale = 'zh'
+  await h.controller.refresh('settings')
+  assert.match(h.config.details, /已提交给通知中心/u)
+  assert.match(h.config.details, /免打扰时段（23:00–08:00）内已静音/u)
+  assert.doesNotMatch(h.config.details, /submitted to Notification Center|silenced during quiet hours/)
+  assert.match(h.config.details, /未授权时默认不退回脚本编辑器/u)
+
+  h.config.osascriptFallback = true
+  await h.controller.refresh('settings')
+  assert.match(h.config.details, /未授权时退回 osascript 兼容通道/u)
+  h.controller.dispose()
+})
