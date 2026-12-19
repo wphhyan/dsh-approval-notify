@@ -72,7 +72,7 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 - `lib/controller.js` / `lib/tool.js` / `lib/format.js` / `lib/quiet-hours.js` — Cordis-decoupled orchestration and pure logic layers with full end-to-end unit tests.
 - `lib/notify.js` — launches `helper/DSHNotify.app` via `open -n -g -a` with event-driven `fs.watch` report detection (plus `--dismiss` for stale banners); falls back to AppleScript + `osascript` only when click-to-focus is off or `osascriptFallback` is enabled, otherwise plays a fallback tone via `afplay` when sound is enabled.
 - `helper/dsh-notify.m` — about 330 lines of Objective-C: deliver through `UNUserNotificationCenter`, keep a run loop alive for the click, then activate `com.deepseek.dsh` or open the web GUI URL; `helper/build.sh` compiles universal (arm64 + x86_64) and ad-hoc signs it.
-- `lib/system.js` — non-blocking async frontmost-app and idle probes through `lsappinfo` / `ioreg` (5 s cache), plus opening the notification settings pane.
+- `lib/system.js` — non-blocking async frontmost-app and idle probes through `lsappinfo` / `ioreg` (5 s cache), plus opening the notification settings pane; `lib/exec.js` holds the shared short-lived subprocess runner.
 - `lib/state.js` — atomic counters, last event, and the recent 10-entry history under `plugin-data` (tolerating older state documents), with automatic `debug.log` rotation above 64 KB.
 - `client.js` — the settings page, reading and writing this plugin's settings namespace through `ctx.remote.settings`.
 
@@ -80,7 +80,7 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 
 ```sh
 npm run check   # syntax check with node --check
-npm test        # node:test: 13 test files (67 tests) covering pure functions, controller, client, state, manifest, and helper
+npm test        # node:test: 13 test files (70 tests) covering pure functions, controller, client, state, manifest, and helper
 ```
 
 `helper/build.sh` rebuilds the universal `DSH Notify` helper with clang (macOS plus the Xcode command line tools) and stamps the `package.json` version into `CFBundleShortVersionString`. CI runs the syntax check, the unit tests and a `npm pack` file-list assertion on Ubuntu, plus a macOS job that builds the helper, verifies its signature/version and smoke-tests `--status`. Pushing a `v*` tag triggers `.github/workflows/publish.yml`, which verifies the tag matches `package.json`, runs checks and tests, and publishes to npm via OIDC Trusted Publishing (with Sigstore provenance).

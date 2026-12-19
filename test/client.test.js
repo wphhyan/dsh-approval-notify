@@ -192,7 +192,7 @@ test('client.js shows working state and result feedback for action buttons', () 
     assert.ok(registeredDictionaries[lang].feedbackTestFailed, `${lang}.feedbackTestFailed must exist`)
     assert.ok(registeredDictionaries[lang].feedbackAuthorizeDenied, `${lang}.feedbackAuthorizeDenied must exist`)
   }
-  assert.match(clientSource, /pendingAction === 'testNow' \? t\('buttonWorking'\)/)
+  assert.match(clientSource, /pendingAction === action\.key \? t\('buttonWorking'\)/)
   assert.match(clientSource, /feedbackForAction\(triggered\[0\], latestStatus\)/)
 })
 
@@ -209,13 +209,16 @@ test('client.js reads active locale from DSH 0.3 LocaleSnapshot objects', async 
   ])
 })
 
-test('client.js unwraps every settings.describe() call', () => {
-  const calls = [...clientSource.matchAll(/await settings\.describe\(\)/g)]
-  assert.ok(calls.length >= 4)
-  for (const match of calls) {
-    const prefix = clientSource.slice(Math.max(0, match.index - 20), match.index)
-    assert.ok(prefix.includes('unwrapRemote('), `unwrapped settings.describe() near: ${prefix}`)
-  }
+test('client.js unwraps every settings.describe() call through one shared helper', () => {
+  const calls = [...clientSource.matchAll(/settings\.describe\(\)/g)]
+  assert.equal(calls.length, 1)
+  const helperStart = clientSource.indexOf('function describeNamespace')
+  const helperEnd = clientSource.indexOf('const styles =', helperStart)
+  assert.ok(helperStart >= 0 && helperEnd > helperStart)
+  assert.ok(calls[0].index > helperStart && calls[0].index < helperEnd)
+  const helper = clientSource.slice(helperStart, helperEnd)
+  assert.match(helper, /unwrapRemote\(described\)/)
+  assert.match(helper, /describeInFlight/)
 })
 
 test('index.js prepends approval and question waterfall observers', () => {

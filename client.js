@@ -27,6 +27,20 @@ window.__ModuleLoader__.load({
       return result
     }
 
+    /** Shared in-flight namespace read so nearby describe() calls reuse one request. */
+    let describeInFlight
+    function describeNamespace(settings, fresh = false) {
+      if (!fresh && describeInFlight !== undefined) return describeInFlight
+      const task = Promise.resolve()
+        .then(() => settings.describe())
+        .then(described => (unwrapRemote(described)?.namespaces ?? []).find(entry => entry?.ns === NS))
+        .finally(() => {
+          if (describeInFlight === task) describeInFlight = undefined
+        })
+      if (!fresh) describeInFlight = task
+      return task
+    }
+
     const styles = {
       wrap: { display: 'flex', flexDirection: 'column', gap: '14px', padding: '4px 2px', maxWidth: '760px' },
       card: {
@@ -355,6 +369,15 @@ window.__ModuleLoader__.load({
       { key: 'toneError', labelKey: 'toneErrorLabel', fallback: 'Basso' },
     ]
 
+    /** Action buttons rendered in the first toolbar row. */
+    const ACTION_BUTTONS = [
+      { key: 'authorizeNow', labelKey: 'buttonAuthorize' },
+      { key: 'testNow', labelKey: 'buttonTest' },
+      { key: 'diagnoseNow', labelKey: 'buttonDiagnose' },
+      { key: 'openSettingsNow', labelKey: 'buttonSettings' },
+      { key: 'refreshNow', labelKey: 'buttonRefresh' },
+    ]
+
     /** Fill `{name}` placeholders in one translated template. */
     function fill(template, variables) {
       return String(template ?? '').replace(/\{([a-zA-Z]+)\}/gu, (match, key) =>
@@ -393,8 +416,7 @@ window.__ModuleLoader__.load({
           return false
         }
         try {
-          const described = unwrapRemote(await settings.describe())
-          const view = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
+          const view = await describeNamespace(settings)
           if (view === undefined) {
             onError(fill(t('errorNoNamespace'), { ns: NS }))
             return false
@@ -638,66 +660,59 @@ window.__ModuleLoader__.load({
           return
         }
         const triggered = ACTION_KEYS.filter(key => patch[key] === true)
-        const prevStatus = view?.value?.status
-        const prevDetails = view?.value?.details
         setBusy(true)
         setPendingAction(triggered[0] ?? null)
         setFeedback(null)
         try {
           unwrapRemote(await settings.update(NS, patch, undefined))
           let latestStatus = ''
-          if (triggered.length > 0 && typeof settings.describe === 'function') {
-            const deadline = Date.now() + (patch.authorizeNow === true ? 12000 : 6000)
-            let latestView = null
-            while (mountedRef.current && Date.now() < deadline) {
-              await new Promise(resolve => setTimeout(resolve, 400))
-              if (!mountedRef.current) return
-              const described = unwrapRemote(await settings.describe())
-              const nextView = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
-              if (nextView !== undefined) {
-                latestView = nextView
-                if (triggered.every(key => nextView.value?.[key] !== true)) break
+          if (triggered.length > 0) {
+            let latestView
+            if (typeof settings.describe === 'function') {
+              const deadline = Date.now() + (patch.authorizeNow === true ? 12000 : 6000)
+              let delay = 250
+              while (mountedRef.current && Date.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, delay))
+                delay = 400
+                if (!mountedRef.current) return
+                const candidate = await describeNamespace(settings, true)
+                if (candidate !== undefined) {
+                  latestView = candidate
+                  if (triggered.every(key => candidate.value?.[key] !== true)) break
+                }
               }
             }
             if (!mountedRef.current) return
-            if (latestView !== null) {
+            if (latestView !== undefined) {
               setView(latestView)
               setError(null)
               latestStatus = latestView.value?.status ?? ''
             } else {
               await load()
             }
-          } else {
-            await new Promise(resolve => setTimeout(resolve, 350))
-            if (!mountedRef.current) return
-            if (typeof settings.describe === 'function') {
-              const patchedEntries = Object.entries(patch)
-              let nextView
-              for (let attempt = 0; attempt < 3; attempt += 1) {
-                const described = unwrapRemote(await settings.describe())
-                const candidate = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
-                if (candidate !== undefined) nextView = candidate
-                const patchApplied = nextView !== undefined
-                  && patchedEntries.every(([key, value]) => nextView.value?.[key] === value)
-                const statusUpdated = nextView !== undefined
-                  && (nextView.value?.status !== prevStatus || nextView.value?.details !== prevDetails)
-                if (patchApplied && statusUpdated) break
-                if (attempt < 2) {
-                  await new Promise(resolve => setTimeout(resolve, 450))
-                  if (!mountedRef.current) return
-                }
-              }
+          } else if (typeof settings.describe === 'function') {
+            // The update already carries the patch; wait only until it becomes
+            // visible, never for unrelated derived status/details text to change.
+            const patchedEntries = Object.entries(patch)
+            let nextView
+            const delays = [0, 80, 200]
+            for (const delay of delays) {
+              if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
               if (!mountedRef.current) return
-              if (nextView !== undefined) {
-                setView(nextView)
-                setError(null)
-                latestStatus = nextView.value?.status ?? ''
-              } else {
-                await load()
-              }
+              const candidate = await describeNamespace(settings, true)
+              if (candidate !== undefined) nextView = candidate
+              if (nextView !== undefined
+                && patchedEntries.every(([key, value]) => nextView.value?.[key] === value)) break
+            }
+            if (!mountedRef.current) return
+            if (nextView !== undefined) {
+              setView(nextView)
+              setError(null)
             } else {
               await load()
             }
+          } else {
+            await load()
           }
           if (triggered.length > 0 && mountedRef.current) {
             setFeedback(feedbackForAction(triggered[0], latestStatus))
@@ -752,31 +767,12 @@ window.__ModuleLoader__.load({
           details === '' ? null : h('div', { style: styles.detail }, details),
         ),
         h('div', { style: styles.row },
-          h('button', {
+          ...ACTION_BUTTONS.map(action => h('button', {
+            key: action.key,
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
-            onClick: () => void write({ authorizeNow: true }),
-          }, pendingAction === 'authorizeNow' ? t('buttonWorking') : t('buttonAuthorize')),
-          h('button', {
-            style: busy ? { ...styles.button, ...styles.busy } : styles.button,
-            disabled: busy,
-            onClick: () => void write({ testNow: true }),
-          }, pendingAction === 'testNow' ? t('buttonWorking') : t('buttonTest')),
-          h('button', {
-            style: busy ? { ...styles.button, ...styles.busy } : styles.button,
-            disabled: busy,
-            onClick: () => void write({ diagnoseNow: true }),
-          }, pendingAction === 'diagnoseNow' ? t('buttonWorking') : t('buttonDiagnose')),
-          h('button', {
-            style: busy ? { ...styles.button, ...styles.busy } : styles.button,
-            disabled: busy,
-            onClick: () => void write({ openSettingsNow: true }),
-          }, pendingAction === 'openSettingsNow' ? t('buttonWorking') : t('buttonSettings')),
-          h('button', {
-            style: busy ? { ...styles.button, ...styles.busy } : styles.button,
-            disabled: busy,
-            onClick: () => void write({ refreshNow: true }),
-          }, pendingAction === 'refreshNow' ? t('buttonWorking') : t('buttonRefresh')),
+            onClick: () => void write({ [action.key]: true }),
+          }, pendingAction === action.key ? t('buttonWorking') : t(action.labelKey))),
           h('button', {
             style: busy ? { ...styles.button, ...styles.busy } : styles.button,
             disabled: busy,
@@ -990,6 +986,9 @@ window.__ModuleLoader__.load({
 
         let disposed = false
         let localeRetryTimer = null
+        let localeSyncDebounce = null
+        let localeSyncPromise
+        let localeSyncQueued = false
         const resolveLocale = () => {
           if (locale !== undefined) return locale
           try {
@@ -1003,11 +1002,29 @@ window.__ModuleLoader__.load({
         if (typeof ctx.effect === 'function') {
           ctx.effect(() => () => {
             disposed = true
+            localeSyncQueued = false
             if (localeRetryTimer !== null && typeof clearTimeout === 'function') {
               clearTimeout(localeRetryTimer)
               localeRetryTimer = null
             }
+            if (localeSyncDebounce !== null && typeof clearTimeout === 'function') {
+              clearTimeout(localeSyncDebounce)
+              localeSyncDebounce = null
+            }
           })
+        }
+
+        const requestLocaleSync = () => {
+          if (disposed) return
+          if (localeSyncPromise !== undefined) {
+            localeSyncQueued = true
+            return
+          }
+          if (localeSyncDebounce !== null && typeof clearTimeout === 'function') clearTimeout(localeSyncDebounce)
+          localeSyncDebounce = setTimeout(() => {
+            localeSyncDebounce = null
+            void reportLocale()
+          }, 120)
         }
 
         const scheduleLocaleRetry = attempt => {
@@ -1019,8 +1036,7 @@ window.__ModuleLoader__.load({
           }, attempt === 0 ? 1500 : 4000)
         }
 
-        /** Mirror the active UI language into the Host so it can localize notifications. */
-        const reportLocale = async (attempt = 0) => {
+        const syncLocaleNow = async attempt => {
           if (disposed) return false
           try {
             const settings = remote()?.settings
@@ -1055,8 +1071,7 @@ window.__ModuleLoader__.load({
               || '',
             )
             const next = language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
-            const described = unwrapRemote(await settings.describe())
-            const entry = (described?.namespaces ?? []).find(item => item?.ns === NS)
+            const entry = await describeNamespace(settings)
             if (entry === undefined) {
               scheduleLocaleRetry(attempt)
               return false
@@ -1072,15 +1087,30 @@ window.__ModuleLoader__.load({
             return false
           }
         }
+
+        /** Mirror the active UI language into the Host so it can localize notifications. */
+        const reportLocale = (attempt = 0) => {
+          if (disposed) return Promise.resolve(false)
+          if (localeSyncPromise !== undefined) return localeSyncPromise
+          const task = syncLocaleNow(attempt).finally(() => {
+            if (localeSyncPromise === task) localeSyncPromise = undefined
+            if (localeSyncQueued && !disposed) {
+              localeSyncQueued = false
+              requestLocaleSync()
+            }
+          })
+          localeSyncPromise = task
+          return task
+        }
         void reportLocale()
         try {
           if (locale !== undefined && typeof locale.subscribe === 'function' && typeof ctx.effect === 'function') {
-            ctx.effect(() => locale.subscribe(() => { void reportLocale() }))
+            ctx.effect(() => locale.subscribe(() => { requestLocaleSync() }))
           } else if (locale === undefined && typeof ctx.inject === 'function') {
             ctx.inject(['locale'], child => {
               locale = child.locale
               if (typeof child.locale?.subscribe === 'function') {
-                child.effect(() => child.locale.subscribe(() => { void reportLocale() }))
+                child.effect(() => child.locale.subscribe(() => { requestLocaleSync() }))
               }
               void reportLocale()
             })
@@ -1088,7 +1118,7 @@ window.__ModuleLoader__.load({
         } catch {}
         try {
           if (typeof MutationObserver === 'function' && typeof ctx.effect === 'function') {
-            const observer = new MutationObserver(() => { void reportLocale() })
+            const observer = new MutationObserver(() => { requestLocaleSync() })
             observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] })
             ctx.effect(() => () => observer.disconnect())
           }

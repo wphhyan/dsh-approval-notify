@@ -21,6 +21,7 @@ test('ships every runtime file the manifest references', () => {
   const required = [
     'index.js',
     'client.js',
+    'lib/exec.js',
     'lib/notify.js',
     'lib/state.js',
     'lib/system.js',

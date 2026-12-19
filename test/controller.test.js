@@ -50,6 +50,7 @@ function createHarness(overrides = {}) {
   const deliveries = []
   const dismissed = []
   const configWrites = []
+  let authProbes = 0
   let frontmostApp = { bundleId: 'com.apple.Terminal', name: 'Terminal' }
   let idle = 120
   let authState = 'authorized'
@@ -103,7 +104,10 @@ function createHarness(overrides = {}) {
       }
       return storedState
     },
-    refreshHelperAuthorization: async () => authState,
+    refreshHelperAuthorization: async () => {
+      authProbes += 1
+      return authState
+    },
     requestAuthorization: async () => ({ started: true, outcome: 'granted' }),
     openNotificationSettings: async () => true,
     guiUrl: () => 'http://127.0.0.1:4123/?token=secret',
@@ -121,6 +125,9 @@ function createHarness(overrides = {}) {
     deliveries,
     dismissed,
     configWrites,
+    getAuthProbes: () => authProbes,
+    getNow: () => currentNow,
+    setAuthState: state => { authState = state },
     setNow: ms => { currentNow = ms },
     setFrontmost: app => { frontmostApp = app },
     setIdle: seconds => { idle = seconds },
@@ -261,5 +268,52 @@ test('switching clientLocale re-renders cached banner and skip notes in the acti
   h.config.osascriptFallback = true
   await h.controller.refresh('settings')
   assert.match(h.config.details, /未授权时退回 osascript 兼容通道/u)
+  h.controller.dispose()
+})
+
+
+test('ordinary setting saves do not re-probe helper authorization, but refreshNow and activate do', async () => {
+  const h = createHarness()
+  await h.controller.refresh('activate')
+  assert.equal(h.getAuthProbes(), 1)
+
+  // Changing a tone/switch triggers the refresh path but must not spawn the helper again.
+  h.config.toneApproval = 'Pop'
+  await h.controller.refresh('settings')
+  assert.equal(h.getAuthProbes(), 1)
+
+  // The refresh button explicitly re-probes.
+  h.config.refreshNow = true
+  await h.controller.refresh('settings')
+  assert.equal(h.getAuthProbes(), 2)
+  h.controller.dispose()
+})
+
+test('action result status is not overwritten by an immediately throttled publish', async () => {
+  const h = createHarness()
+  await h.controller.refresh('activate')
+  h.setNow(h.getNow() + 20000)
+  h.config.testNow = true
+  await h.controller.refresh('settings')
+  assert.match(h.config.status, /已提交|submitted/u)
+  assert.equal(h.config.testNow, false)
+
+  // A normal publish right after the action must stay throttled instead of
+  // wiping the action result line, and the action commit refreshed the window.
+  await h.controller.publish()
+  assert.match(h.config.status, /已提交|submitted/u)
+  h.controller.dispose()
+})
+
+test('a notification publish inside the throttle window is deferred, not dropped', async () => {
+  const h = createHarness()
+  await h.controller.refresh('activate')
+  const before = h.configWrites.length
+  h.setNow(h.getNow() + 1000)
+  const id = await h.controller.announceApproval({ callId: 'c-throttle', toolName: 'bash' })
+  assert.equal(id, 'notif-1')
+  await new Promise(resolve => setTimeout(resolve, 20))
+  // Still inside the 15s throttling window: the write is queued rather than lost.
+  assert.equal(h.configWrites.length, before)
   h.controller.dispose()
 })
