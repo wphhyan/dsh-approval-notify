@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README.en.md)
 
-Agent 停下来等你时，弹一条 macOS 通知中心横幅：工具审批、ask_user_question 提问、会话跑完一轮、会话出错，四个时刻各一个开关；横幅可点击，点一下把 DSH 切到前台。
+Agent 停下来等你时，弹一条 macOS 通知中心横幅：工具审批、ask_user_question 提问、会话跑完一轮、会话出错，四个时刻各一个开关；横幅可点击，点一下把 DSH 切到前台并打开触发这条通知的会话。
 
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
 [![npm](https://img.shields.io/npm/v/@wphhyan/dsh-approval-notify?color=CB3837)](https://www.npmjs.com/package/@wphhyan/dsh-approval-notify)
@@ -37,7 +37,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 ## 它会做什么
 
-- **横幅可点击**：插件自带一个约 600 KB 的 `DSH Notify` 小应用（源码在 `helper/`，构建脚本可复现），从它自己的身份发送横幅；点一下横幅就把 DSH 切到前台（DSH 没在运行时用官方 `dsh://open` 拉起），只有 `dsh web` 在跑时则打开页面。授权只在设置页点「请求通知授权」时请求一次。
+- **横幅可点击**：插件自带一个约 600 KB 的 `DSH Notify` 小应用（源码在 `helper/`，构建脚本可复现），从它自己的身份发送横幅；点一下横幅就把 DSH 切到前台并打开触发这条通知的会话（DSH 没在运行时用官方 `dsh://open` 拉起），只有 `dsh web` 在跑时则打开页面。授权只在设置页点「请求通知授权」时请求一次。
 - **提示音可按事件自定义**：默认审批 Glass、提问 Ping、完成 Tink、出错 Basso，可在设置页按事件自由切换 14 种 macOS 系统提示音或单独静音；提示音随横幅交给系统播放，专注模式与静音照常生效。
 - **处理后自动撤回过期横幅**：在 DSH 中同意/拒绝审批或回答 `ask_user_question` 后，自动从通知中心撤回对应的旧横幅（可在设置页开关）。
 - **免打扰时段**：支持自定义 `HH:MM`–`HH:MM`（含跨午夜，如 `23:00`–`08:00`）免打扰时段，静音除测试/自检外的所有通知。
@@ -49,16 +49,16 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 ## 送达与限制
 
-- **点击切回**开启时，横幅由自带的 `DSH Notify` 应用发出，系统里显示为「DSH Notify」，点击把 DSH 切到前台。授权只在你点设置页的「请求通知授权」时请求，**通知本身永远不会弹授权框**；未授权或被拒绝时默认不再静默退回兼容通道（避免点击横幅误打开「脚本编辑器」），如需退回可在设置页手动开启「允许退回『脚本编辑器』通道」，在系统设置 → 通知 → DSH Notify 里允许后即可恢复可点击横幅。
+- **点击切回**开启时，横幅由自带的 `DSH Notify` 应用发出，系统里显示为「DSH Notify」，点击把 DSH 切到前台并打开对应会话。授权只在你点设置页的「请求通知授权」时请求，**通知本身永远不会弹授权框**；未授权或被拒绝时默认不再静默退回兼容通道（避免点击横幅误打开「脚本编辑器」），如需退回可在设置页手动开启「允许退回『脚本编辑器』通道」，在系统设置 → 通知 → DSH Notify 里允许后即可恢复可点击横幅。
 - **定时任务默认不提醒**：`dsh-automation-session-*` 这类由定时任务创建的会话不发「完成」「出错」通知，避免每分钟跑一次的坏任务刷屏；需要时打开「定时任务也提醒」。
 - **点击切回**关闭，或手动开启「允许退回『脚本编辑器』通道」时，才会退回 `osascript display notification`：无需授权，但 macOS 会把横幅归到 **「脚本编辑器 / Script Editor」** 名下，且不能点击。若「点击切回」开启且兜底开关保持关闭，helper 未授权、失败或缺失时不会弹出「脚本编辑器」横幅（若开启了提示音，会通过 `afplay` 播放一次兜底提示音）。
 - 两种通道都需要系统通知权限与未开启专注模式；被静音时都会静默丢弃。
 - **helper 会复制到稳定目录**：首次使用时复制到 `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` 并向 LaunchServices 注册，插件升级时会按版本标记自动同步更新，避免升级后旧横幅点不开；卸载插件不会自动删除该目录，如需彻底清理可手动移除。
-- **点击只回到 DSH，不会跳到具体会话**：当前 DSH 0.3.0-rc.4 的桌面端只处理 `dsh://open`，Web 客户端也没有会话级 URL 路由，所以没有可用的会话深链接。
+- **点击直达来源会话**：DSH 0.3.0-rc.4 没有会话级深链接，因此 helper 把被点击横幅的通知标识追加到 `~/Library/Application Support/dsh-approval-notify/clicks.jsonl`（权限 `0600`，只含标识与时间）。Host 监听新增记录并映射回来源会话（审批、提问、出错对应各自会话；多条「完成」合并时指向最近完成的会话），写入一次性 `focusRequest`；前端收到设置更新事件后调用 DSH 自带的 `uiWorkspace.openSession(sessionId)` 切换会话，不需要常驻轮询。自检通知、未知或过期标识只聚焦 DSH；前端没有 `uiWorkspace` 或会话已不存在时也安全退回只聚焦。映射只保存在当前 Host 进程内，DSH 重启前的旧横幅只能聚焦。
 - 退出码 0 只代表通知服务**接受了请求**，不代表你看见了：专注模式、在系统设置里把「DSH Notify」（或兼容通道的「脚本编辑器」）静音、锁屏，都会静默丢弃。插件如实写"已提交"，不假装"已送达"。
 - 仅 macOS。其他平台上工具会报告渠道不可用。
 - 在「完全访问」权限模式下永远不会触发审批提醒：它直接拒绝需要审批的操作，根本不存在要广播的请求。要验证这条通道，切到「只读」或「工作区写入」。
-- 插件只写自己的计数（`plugin-data/dsh-approval-notify/`）和自己的 volatile 配置字段，不直接改 profile 的 patch 文件。
+- 插件只写自己的计数（`plugin-data/dsh-approval-notify/`）、点击日志（`Application Support/dsh-approval-notify/clicks.jsonl`，权限 `0600`）和自己的 volatile 配置字段，不直接改 profile 的 patch 文件。
 
 ## 排错
 
@@ -70,22 +70,23 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 ## 实现
 
 - `lib/controller.js` / `lib/tool.js` / `lib/format.js` / `lib/quiet-hours.js` —— 与 Cordis 解耦的纯逻辑与编排层，支持全链路端到端单元测试。
-- `lib/notify.js` —— 通过 `open -n -g -a` + `fs.watch` 事件驱动回报启动 `helper/DSHNotify.app`（支持 `--dismiss` 自动撤回）；仅在关闭「点击切回」或手动开启 `osascriptFallback` 时退回 `osascript`，否则仅在开启提示音时通过 `afplay` 播放兜底提示音。
-- `helper/dsh-notify.m` —— 约 330 行 Objective-C：用 `UNUserNotificationCenter` 投递、保持 run loop 等待点击、点击后激活 `com.deepseek.dsh` 或打开 Web GUI；`helper/build.sh` 用 clang 编译 universal（arm64 + x86_64）并 ad-hoc 签名。
+- `lib/notify.js` —— 通过 `open -n -g -a` + `fs.watch` 事件驱动回报启动 `helper/DSHNotify.app`（支持 `--dismiss` 自动撤回，并向 helper 传入点击日志路径）；仅在关闭「点击切回」或手动开启 `osascriptFallback` 时退回 `osascript`，否则仅在开启提示音时通过 `afplay` 播放兜底提示音。
+- `lib/click-bridge.js` —— 增量监听 helper 追加的点击记录，只处理启动后新增的完整 JSON 行，忽略旧记录与坏行。
+- `helper/dsh-notify.m` —— 约 385 行 Objective-C：用 `UNUserNotificationCenter` 投递、保持 run loop 等待点击、点击后记录通知标识并激活 `com.deepseek.dsh` 或打开 Web GUI；`helper/build.sh` 用 clang 编译 universal（arm64 + x86_64）并 ad-hoc 签名。
 - `lib/system.js` —— 用异步 `lsappinfo` / `ioreg` 探测前台应用与系统空闲时间（5 秒缓存）、打开系统通知面板；`lib/exec.js` 提供共用的短命子进程封装。
 - `lib/state.js` —— `plugin-data` 下的原子计数、最近事件与最近 10 条历史记录（兼容旧版状态文档），并在 `debug.log` 超过 64 KB 时自动轮转。
-- `client.js` —— 设置页，通过 `ctx.remote.settings` 读写本插件的设置命名空间。
+- `client.js` —— 设置页，通过 `ctx.remote.settings` 读写本插件的设置命名空间；监听 `settings/document-updated` 事件，点击横幅后调用 `uiWorkspace.openSession` 并回写 `focusAck`。
 
 ## 开发
 
 ```sh
 npm run check   # node --check 语法检查
-npm test        # node:test：13 个测试文件（70 项），覆盖纯函数、控制器、客户端、状态文档、清单与 helper 校验
+npm test        # node:test：14 个测试文件（79 项），覆盖纯函数、控制器、客户端、点击桥、状态文档、清单与 helper 校验
 ```
 
 `helper/build.sh` 用 clang 重新编译 universal 的 `DSH Notify`（需要 macOS 与 Xcode 命令行工具），并把 `package.json` 版本写进 helper 的 `CFBundleShortVersionString`。CI 在 Ubuntu 上跑语法检查、单元测试与 `npm pack` 发布文件清单校验，另有一个 macOS job 负责构建 helper、校验签名/版本并冒烟测试 `--status`。推送 `v*` 标签会触发 `.github/workflows/publish.yml`，自动校验标签与 `package.json` 版本、运行检查与测试，并通过 npm OIDC Trusted Publishing 发布（附带 Sigstore provenance 签名）。
 
-helper 的调试模式：`--status` 打印通知授权状态（0 未决定 / 1 拒绝 / 2 允许 / 3 临时 provisional / 4 瞬时 ephemeral），`--request` 请求一次授权，`--dismiss <id>` 撤回指定横幅，`--activate-now --focus-url dsh://open` 只做窗口聚焦，无参数启动等同于点击一条过期通知；投递时 Web GUI 地址通过 `0600` 临时文件（`--url-file`，helper 读取后立即删除；手动调试也可使用 `DSH_NOTIFY_URL`）传入，不出现在进程参数里。
+helper 的调试模式：`--status` 打印通知授权状态（0 未决定 / 1 拒绝 / 2 允许 / 3 临时 provisional / 4 瞬时 ephemeral），`--request` 请求一次授权，`--dismiss <id>` 撤回指定横幅，`--activate-now --focus-url dsh://open` 只做窗口聚焦，`--simulate-click <id> --click-file <path>` 只写入一条点击记录用于排查，无参数启动等同于点击一条过期通知；投递时 Web GUI 地址通过 `0600` 临时文件（`--url-file`，helper 读取后立即删除；手动调试也可使用 `DSH_NOTIFY_URL`）传入，不出现在进程参数里。
 
 ## 许可
 

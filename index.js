@@ -10,6 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import {
+  CLICK_EVENTS_FILE,
   deliver,
   dismissNotification,
   helperAuthorization,
@@ -21,6 +22,7 @@ import {
 import { readState, resetState, trace, writeState } from './lib/state.js'
 import { DSH_BUNDLE_ID, getDshIsFrontmost, getFrontmost, getIdleSeconds, openNotificationSettings } from './lib/system.js'
 import { createController } from './lib/controller.js'
+import { createClickWatcher } from './lib/click-bridge.js'
 import { createToolAlias, createToolDefinition } from './lib/tool.js'
 
 export const name = 'approval-notify'
@@ -132,6 +134,10 @@ export const Config = z.object({
     .description('只读：渠道、前台应用、声音来源与排查提示。'),
   historyJson: z.string().default('[]').volatile()
     .description('只读：最近 10 条已投递通知的 JSON 摘要，供设置页展示。'),
+  focusRequest: z.string().default('').volatile()
+    .description('只读：点击通知后由 Host 写入的会话定位请求（含 sessionId 与一次性 nonce），供本插件前端消费。'),
+  focusAck: z.string().default('').volatile()
+    .description('只读：前端完成会话定位后的回执，用于诊断点击直达会话是否生效。'),
 })
 
 /**
@@ -210,6 +216,17 @@ export function apply(ctx, config) {
     bundleId: DSH_BUNDLE_ID,
   })
 
+  // Native clicks carry only the notification identifier. The helper appends it
+  // to CLICK_EVENTS_FILE; resolve it here to the session that produced the banner
+  // and publish a volatile focusRequest for the renderer half.
+  const stopClickWatcher = createClickWatcher({
+    file: CLICK_EVENTS_FILE,
+    onIdentifier: identifier => { controller.handleClick(identifier) },
+    trace,
+  })
+  ctx.effect(() => () => stopClickWatcher())
+
+  let lastFocusAck = ''
   const waterfall = announce => (request, next) => {
     const announced = Promise.resolve()
       .then(() => announce(request))
@@ -244,6 +261,11 @@ export function apply(ctx, config) {
   ctx.effect(() => ctx.on('api-session/removed', emit(controller.removeSession)))
   ctx.effect(() => ctx.on('settings/document-updated', emit(ns => {
     if (typeof ns === 'string' && ns !== 'approval-notify') return
+    const ack = read('focusAck')
+    if (typeof ack === 'string' && ack !== '' && ack !== lastFocusAck) {
+      lastFocusAck = ack
+      trace(`renderer focus ack ${ack}`)
+    }
     controller.schedule('settings')
   })))
   ctx.effect(() => ctx.on('plugin-manager/operation', emit(operation => {

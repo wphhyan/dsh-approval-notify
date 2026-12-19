@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | **English**
 
-Raises a macOS Notification Center banner at the four moments an agent stops and waits for you: a tool approval, an ask_user_question prompt, a finished turn, and a session error — one switch each, and clicking the banner brings DSH back to the front.
+Raises a macOS Notification Center banner at the four moments an agent stops and waits for you: a tool approval, an ask_user_question prompt, a finished turn, and a session error — one switch each, and clicking the banner brings DSH back to the front and opens the Session that raised it.
 
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
 [![npm](https://img.shields.io/npm/v/@wphhyan/dsh-approval-notify?color=CB3837)](https://www.npmjs.com/package/@wphhyan/dsh-approval-notify)
@@ -37,7 +37,7 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 
 ## What you get
 
-- **Clickable banners.** A ~600 KB `DSH Notify` helper app ships with the plugin (source in `helper/`, reproducible build script) and posts the banner from its own identity: clicking it brings the DSH desktop app to the front (using the app's own `dsh://open` when it is not running), or opens the page when only `dsh web` runs. The notification permission is requested only by the settings page's request button.
+- **Clickable banners.** A ~600 KB `DSH Notify` helper app ships with the plugin (source in `helper/`, reproducible build script) and posts the banner from its own identity: clicking it brings the DSH desktop app to the front and opens the Session that raised the notification (using the app's own `dsh://open` when it is not running), or opens the page when only `dsh web` runs. The notification permission is requested only by the settings page's request button.
 - **Per-event custom alert tones.** Defaults to approval Glass, question Ping, finish Tink, error Basso, and lets you pick from 14 macOS system tones or mute individual event kinds; the system plays the tone with the banner so Focus/mute rules apply naturally.
 - **Auto-dismiss stale banners.** Once you answer an approval or `ask_user_question` in DSH, its stale banner is automatically removed from Notification Center (toggleable in Settings).
 - **Quiet hours (Do Not Disturb).** Configure an `HH:MM`–`HH:MM` window (including overnight ranges like `23:00`–`08:00`) that silences all reminders except test/self-check.
@@ -49,16 +49,16 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 
 ## Delivery and limitations
 
-- With **clickable** on, the helper posts the banner and macOS shows it as **DSH Notify**; clicking it brings DSH to the front. The permission is requested only by the **Request notification permission** button in the settings page — a notification itself never opens an authorization dialog. Without permission, or after a denial, delivery does not silently fall back to the compatible channel by default (to avoid opening Script Editor on click); turn on **Allow Script Editor fallback** if you want the fallback, and clickable banners resume once you allow DSH Notify in System Settings → Notifications.
+- With **clickable** on, the helper posts the banner and macOS shows it as **DSH Notify**; clicking it brings DSH to the front and opens the originating Session. The permission is requested only by the **Request notification permission** button in the settings page — a notification itself never opens an authorization dialog. Without permission, or after a denial, delivery does not silently fall back to the compatible channel by default (to avoid opening Script Editor on click); turn on **Allow Script Editor fallback** if you want the fallback, and clickable banners resume once you allow DSH Notify in System Settings → Notifications.
 - **Scheduled runs stay quiet by default**: sessions created by `dsh-automation-session-*` (the scheduling plugin) do not raise finish or error reminders, so a broken one-minute task cannot fill the notification center; turn on **Also announce scheduled runs** when you want them.
 - Delivery falls back to `osascript display notification` only when **clickable** is turned off or **Allow Script Editor fallback** is explicitly enabled: no permission prompt, but macOS attributes the banner to **Script Editor** (「脚本编辑器」) and it cannot be clicked. When **clickable** is on and the fallback switch stays off, an unauthorized, failed, or missing helper never posts a Script Editor banner (if sound is on, a single fallback tone is played via `afplay`).
 - Both channels require macOS notification permission and an inactive Focus mode; muted entries are dropped silently.
 - **The helper is copied to a stable directory**: the first run copies it to `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` and registers it with LaunchServices, and plugin upgrades automatically refresh it using the stored version marker so older banners keep working; uninstalling the plugin does not remove that directory automatically, so delete it manually if you want a full cleanup.
-- **A click returns you to DSH, not to one Session**: DSH 0.3.0-rc.4's desktop app only handles `dsh://open`, and the web client has no Session URL routing, so there is no Session deep link to open.
+- **A click opens the originating Session**: DSH 0.3.0-rc.4 has no Session-level deep link, so the helper appends the clicked banner's notification identifier to `~/Library/Application Support/dsh-approval-notify/clicks.jsonl` (mode `0600`, containing only the identifier and timestamp). The Host tails new records and maps the identifier back to the Session that raised it (approvals, questions and errors open their own Session; a coalesced finish banner opens the most recently finished one), then publishes a one-shot `focusRequest`. On the settings invalidation event the client calls DSH's own `uiWorkspace.openSession(sessionId)` and acknowledges with `focusAck` — no always-on polling. Self-check notices, unknown or expired identifiers only focus DSH; a missing `uiWorkspace` or Session falls back safely to focusing. The mapping lives in the current Host process, so banners older than a DSH restart only focus.
 - Exit code 0 means the notification server **accepted the request**, not that you saw it. Focus modes, muting **DSH Notify** (or **Script Editor** for the fallback channel) in System Settings, or a locked screen drop it silently, so the plugin reports "submitted" instead of "seen".
 - macOS only. On other platforms the tool reports the channel as unavailable.
 - Approval reminders never appear under the `full-access` preset: it rejects approval-requiring calls outright, so no request exists to announce. Switch to read-only or workspace-write to exercise that channel.
-- The plugin writes only its own status counters (`plugin-data/dsh-approval-notify/`) and its own volatile config fields. It never edits the profile patch file directly.
+- The plugin writes only its own status counters (`plugin-data/dsh-approval-notify/`), the click log (`Application Support/dsh-approval-notify/clicks.jsonl`, mode `0600`), and its own volatile config fields. It never edits the profile patch file directly.
 
 ## Troubleshooting
 
@@ -70,22 +70,23 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 ## Implementation
 
 - `lib/controller.js` / `lib/tool.js` / `lib/format.js` / `lib/quiet-hours.js` — Cordis-decoupled orchestration and pure logic layers with full end-to-end unit tests.
-- `lib/notify.js` — launches `helper/DSHNotify.app` via `open -n -g -a` with event-driven `fs.watch` report detection (plus `--dismiss` for stale banners); falls back to AppleScript + `osascript` only when click-to-focus is off or `osascriptFallback` is enabled, otherwise plays a fallback tone via `afplay` when sound is enabled.
-- `helper/dsh-notify.m` — about 330 lines of Objective-C: deliver through `UNUserNotificationCenter`, keep a run loop alive for the click, then activate `com.deepseek.dsh` or open the web GUI URL; `helper/build.sh` compiles universal (arm64 + x86_64) and ad-hoc signs it.
+- `lib/notify.js` — launches `helper/DSHNotify.app` via `open -n -g -a` with event-driven `fs.watch` report detection (plus `--dismiss` for stale banners and the click-log path passed to the helper); falls back to AppleScript + `osascript` only when click-to-focus is off or `osascriptFallback` is enabled, otherwise plays a fallback tone via `afplay` when sound is enabled.
+- `lib/click-bridge.js` — tails newly appended click records from the helper, accepting only complete JSON lines added after startup and ignoring old records or malformed lines.
+- `helper/dsh-notify.m` — about 385 lines of Objective-C: deliver through `UNUserNotificationCenter`, keep a run loop alive for the click, record the notification identifier on click, then activate `com.deepseek.dsh` or open the web GUI URL; `helper/build.sh` compiles universal (arm64 + x86_64) and ad-hoc signs it.
 - `lib/system.js` — non-blocking async frontmost-app and idle probes through `lsappinfo` / `ioreg` (5 s cache), plus opening the notification settings pane; `lib/exec.js` holds the shared short-lived subprocess runner.
 - `lib/state.js` — atomic counters, last event, and the recent 10-entry history under `plugin-data` (tolerating older state documents), with automatic `debug.log` rotation above 64 KB.
-- `client.js` — the settings page, reading and writing this plugin's settings namespace through `ctx.remote.settings`.
+- `client.js` — the settings page, reading and writing this plugin's settings namespace through `ctx.remote.settings`; listens for `settings/document-updated`, calls `uiWorkspace.openSession` on a banner click, and writes back `focusAck`.
 
 ## Development
 
 ```sh
 npm run check   # syntax check with node --check
-npm test        # node:test: 13 test files (70 tests) covering pure functions, controller, client, state, manifest, and helper
+npm test        # node:test: 14 test files (79 tests) covering pure functions, controller, client, click bridge, state, manifest, and helper
 ```
 
 `helper/build.sh` rebuilds the universal `DSH Notify` helper with clang (macOS plus the Xcode command line tools) and stamps the `package.json` version into `CFBundleShortVersionString`. CI runs the syntax check, the unit tests and a `npm pack` file-list assertion on Ubuntu, plus a macOS job that builds the helper, verifies its signature/version and smoke-tests `--status`. Pushing a `v*` tag triggers `.github/workflows/publish.yml`, which verifies the tag matches `package.json`, runs checks and tests, and publishes to npm via OIDC Trusted Publishing (with Sigstore provenance).
 
-Helper modes: `--status` prints the notification authorization (0 not determined, 1 denied, 2 allowed, 3 provisional, 4 ephemeral), `--request` asks once, `--dismiss <id>` removes a delivered banner, `--activate-now --focus-url dsh://open` only focuses the window, and a no-argument launch behaves like clicking an older banner. The web GUI URL travels through a `0600` temp file (`--url-file`, deleted immediately after read; `DSH_NOTIFY_URL` remains supported for manual debugging), never in the process arguments.
+Helper modes: `--status` prints the notification authorization (0 not determined, 1 denied, 2 allowed, 3 provisional, 4 ephemeral), `--request` asks once, `--dismiss <id>` removes a delivered banner, `--activate-now --focus-url dsh://open` only focuses the window, `--simulate-click <id> --click-file <path>` writes one click record for diagnostics, and a no-argument launch behaves like clicking an older banner. The web GUI URL travels through a `0600` temp file (`--url-file`, deleted immediately after read; `DSH_NOTIFY_URL` remains supported for manual debugging), never in the process arguments.
 
 ## License
 

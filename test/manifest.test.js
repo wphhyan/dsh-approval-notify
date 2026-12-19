@@ -23,6 +23,7 @@ test('ships every runtime file the manifest references', () => {
     'client.js',
     'lib/exec.js',
     'lib/notify.js',
+    'lib/click-bridge.js',
     'lib/state.js',
     'lib/system.js',
     'lib/messages.js',

@@ -1124,6 +1124,126 @@ window.__ModuleLoader__.load({
           }
         } catch {}
 
+        // ── Click-through: bring the exact session that raised the banner ──
+        // The native helper writes a click record; the Host maps the notification
+        // identifier to its session and publishes the volatile `focusRequest`
+        // field. Watch that field through the settings invalidation event (plus
+        // window focus as a cheap fallback) and use DSH's own workspace service.
+        let lastFocusRequest
+        let focusPollBusy = false
+        let focusPollQueued = false
+        let warnedMissingWorkspace = false
+        const openClickedSession = sessionId => {
+          let workspace
+          try {
+            workspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined
+          } catch {}
+          if (workspace === undefined) {
+            try { workspace = ctx.uiWorkspace } catch {}
+          }
+          if (workspace === undefined || typeof workspace.openSession !== 'function') {
+            if (!warnedMissingWorkspace) {
+              warnedMissingWorkspace = true
+              console.warn('[approval-notify] uiWorkspace.openSession is unavailable; notification clicks only focus DSH')
+            }
+            return false
+          }
+          try {
+            workspace.openSession(sessionId)
+            return true
+          } catch (error) {
+            console.warn('[approval-notify] could not open the clicked notification session', error)
+            return false
+          }
+        }
+        const acknowledgeFocus = async (nonce, ok, sessionId) => {
+          try {
+            const settings = remote()?.settings
+            if (settings === undefined || typeof settings.update !== 'function') return
+            await settings.update(NS, {
+              focusAck: JSON.stringify({ nonce, ok, sessionId, at: new Date().toISOString() }),
+            }, undefined)
+          } catch {}
+        }
+        const pollFocusRequest = async (fresh = false) => {
+          if (disposed || focusPollBusy) {
+            if (!disposed) focusPollQueued = true
+            return
+          }
+          focusPollBusy = true
+          try {
+            const settings = remote()?.settings
+            if (settings === undefined || typeof settings.describe !== 'function') return
+            const entry = await describeNamespace(settings, fresh)
+            const raw = entry?.value?.focusRequest
+            const token = typeof raw === 'string' ? raw : ''
+            if (lastFocusRequest === undefined) {
+              lastFocusRequest = token
+              return
+            }
+            if (token === '' || token === lastFocusRequest) return
+            lastFocusRequest = token
+            let request
+            try { request = JSON.parse(token) } catch { return }
+            if (request === null || typeof request !== 'object'
+              || typeof request.sessionId !== 'string' || request.sessionId === '') return
+            const opened = openClickedSession(request.sessionId)
+            await acknowledgeFocus(String(request.nonce ?? ''), opened, request.sessionId)
+          } catch {} finally {
+            focusPollBusy = false
+            if (focusPollQueued && !disposed) {
+              focusPollQueued = false
+              void pollFocusRequest(true)
+            }
+          }
+        }
+        const subscribeFocusRequest = () => {
+          const cleanups = []
+          const requestCheck = () => { void pollFocusRequest(true) }
+          try {
+            const service = remote()
+            if (service !== undefined && typeof service.$on === 'function') {
+              const dispose = service.$on('settings/document-updated', ns => {
+                if (typeof ns === 'string' && ns !== '' && ns !== NS) return
+                requestCheck()
+              })
+              if (typeof dispose === 'function') cleanups.push(dispose)
+            }
+          } catch {}
+          try {
+            if (typeof ctx.on === 'function') {
+              const dispose = ctx.on('connection/reset', requestCheck)
+              if (typeof dispose === 'function') cleanups.push(dispose)
+            }
+          } catch {}
+          try {
+            if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+              window.addEventListener('focus', requestCheck)
+              cleanups.push(() => window.removeEventListener('focus', requestCheck))
+              if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+                document.addEventListener('visibilitychange', requestCheck)
+                cleanups.push(() => document.removeEventListener('visibilitychange', requestCheck))
+              }
+            }
+          } catch {}
+          return () => {
+            for (const dispose of cleanups) {
+              try { dispose() } catch {}
+            }
+          }
+        }
+        try {
+          const startFocusWatch = () => {
+            const dispose = subscribeFocusRequest()
+            // Seed the baseline from the settings this session already loaded
+            // (shared in-flight read) and react to later host writes without polling.
+            void pollFocusRequest(false)
+            return dispose
+          }
+          if (typeof ctx.effect === 'function') ctx.effect(startFocusWatch)
+          else startFocusWatch()
+        } catch {}
+
         const Page = props => h(PageView, { ...props, remote, t, locale, onSyncLocale: reportLocale })
 
         // DSH 0.3.x: the row's configure page on the Plugins page and a

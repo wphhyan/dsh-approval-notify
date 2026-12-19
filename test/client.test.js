@@ -9,11 +9,26 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const clientSource = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
 const indexSource = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
 
-function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', initialClientLocale = 'en', remoteEnvelope = true, localeSnapshot } = {}) {
+function loadClientPlugin({
+  documentLang = '',
+  navigatorLanguage = 'zh-CN',
+  initialClientLocale = 'en',
+  remoteEnvelope = true,
+  localeSnapshot,
+  clickThrough = false,
+  initialFocusRequest = '',
+  withWorkspace = true,
+} = {}) {
   let registeredModule = null
   const registeredDictionaries = {}
   const registeredSlots = []
   const remoteUpdates = []
+  const openedSessions = []
+  const disposers = []
+  const windowListeners = {}
+  const documentListeners = {}
+  const remoteListeners = {}
+  let currentFocusRequest = initialFocusRequest
 
   const h = (type, props, ...children) => ({ type, props: props ?? {}, children })
   const reactStub = {
@@ -31,13 +46,22 @@ function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', init
           registeredModule = definition
         },
       },
+      addEventListener(type, listener) { (windowListeners[type] ??= []).push(listener) },
+      removeEventListener(type, listener) {
+        windowListeners[type] = (windowListeners[type] ?? []).filter(entry => entry !== listener)
+      },
     },
     document: {
       documentElement: { lang: documentLang },
+      addEventListener(type, listener) { (documentListeners[type] ??= []).push(listener) },
+      removeEventListener(type, listener) {
+        documentListeners[type] = (documentListeners[type] ?? []).filter(entry => entry !== listener)
+      },
     },
     navigator: {
       language: navigatorLanguage,
     },
+    console,
   }
   vm.runInNewContext(clientSource, sandbox, { filename: 'client.js' })
   assert.ok(registeredModule, 'client.js must call window.__ModuleLoader__.load')
@@ -48,10 +72,19 @@ function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', init
   })
 
   const remoteService = {
+    $on(event, listener) {
+      (remoteListeners[event] ??= []).push(listener)
+      return () => {
+        remoteListeners[event] = (remoteListeners[event] ?? []).filter(entry => entry !== listener)
+      }
+    },
     settings: {
       async describe() {
         const value = {
-          namespaces: [{ ns: 'approval-notify', value: { clientLocale: initialClientLocale } }],
+          namespaces: [{
+            ns: 'approval-notify',
+            value: { clientLocale: initialClientLocale, focusRequest: currentFocusRequest },
+          }],
         }
         return remoteEnvelope ? { ok: true, value } : value
       },
@@ -80,10 +113,15 @@ function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', init
     get(name) {
       if (name === 'remote') return remoteService
       if (name === 'locale') return localeService
+      if (name === 'uiWorkspace' && clickThrough && withWorkspace) {
+        return { openSession(sessionId) { openedSessions.push(sessionId) } }
+      }
       return undefined
     },
     effect(fn) {
-      fn()
+      const dispose = fn()
+      if (typeof dispose === 'function') disposers.push(dispose)
+      return dispose
     },
     slots: {
       inject(_name, factory) {
@@ -97,7 +135,23 @@ function loadClientPlugin({ documentLang = '', navigatorLanguage = 'zh-CN', init
   }
 
   plugin.apply(ctx)
-  return { plugin, registeredDictionaries, registeredSlots, remoteUpdates }
+  return {
+    plugin,
+    registeredDictionaries,
+    registeredSlots,
+    remoteUpdates,
+    openedSessions,
+    setFocusRequest(value) { currentFocusRequest = value },
+    emitSettingsUpdate(ns) {
+      for (const listener of remoteListeners['settings/document-updated'] ?? []) listener(ns)
+    },
+    emitWindowFocus() {
+      for (const listener of windowListeners.focus ?? []) listener()
+    },
+    dispose() {
+      for (const dispose of disposers.splice(0)) dispose()
+    },
+  }
 }
 
 function collectElements(node, out = []) {
@@ -230,4 +284,70 @@ test('client.js retries locale sync when settings describe is temporarily empty 
   assert.match(clientSource, /scheduleLocaleRetry\(attempt\)/)
   assert.match(clientSource, /ctx\.inject\(\['locale'\],/)
   assert.match(clientSource, /onSyncLocale:\s*reportLocale/)
+})
+
+test('client.js opens the clicked Session via settings invalidation, ignores a stale baseline, and acknowledges the Host', async () => {
+  const plugin = loadClientPlugin({
+    clickThrough: true,
+    documentLang: 'zh-CN',
+    navigatorLanguage: 'zh-CN',
+    initialClientLocale: 'zh',
+    initialFocusRequest: 'stale-from-an-older-run',
+  })
+  try {
+    await new Promise(resolve => setTimeout(resolve, 30))
+    assert.deepEqual(plugin.openedSessions, [], 'initial focusRequest must only seed the baseline')
+
+    plugin.setFocusRequest(JSON.stringify({ v: 1, nonce: 'f-nonce-1', sessionId: 'session-target-1', kind: '审批' }))
+    plugin.emitSettingsUpdate('approval-notify')
+    await new Promise(resolve => setTimeout(resolve, 30))
+    assert.deepEqual(plugin.openedSessions, ['session-target-1'])
+    const acks = plugin.remoteUpdates.map(entry => entry.patch.focusAck).filter(Boolean).map(value => JSON.parse(value))
+    assert.equal(acks.length, 1)
+    assert.equal(acks[0].nonce, 'f-nonce-1')
+    assert.equal(acks[0].sessionId, 'session-target-1')
+    assert.equal(acks[0].ok, true)
+
+    // The same volatile value is one request, not one navigation per focus gain.
+    plugin.emitWindowFocus()
+    await new Promise(resolve => setTimeout(resolve, 30))
+    assert.deepEqual(plugin.openedSessions, ['session-target-1'])
+
+    // A later click is a different nonce/value and navigates again.
+    plugin.setFocusRequest(JSON.stringify({ v: 1, nonce: 'f-nonce-2', sessionId: 'session-target-2', kind: '提问' }))
+    plugin.emitSettingsUpdate('approval-notify')
+    await new Promise(resolve => setTimeout(resolve, 30))
+    assert.deepEqual(plugin.openedSessions, ['session-target-1', 'session-target-2'])
+  } finally {
+    plugin.dispose()
+  }
+})
+
+test('client.js acknowledges a failed navigation when uiWorkspace is unavailable', async () => {
+  const plugin = loadClientPlugin({
+    clickThrough: true,
+    withWorkspace: false,
+    documentLang: 'zh-CN',
+    navigatorLanguage: 'zh-CN',
+    initialClientLocale: 'zh',
+  })
+  try {
+    await new Promise(resolve => setTimeout(resolve, 30))
+    plugin.setFocusRequest(JSON.stringify({ v: 1, nonce: 'f-nonce-3', sessionId: 'session-target-3', kind: '审批' }))
+    plugin.emitSettingsUpdate('approval-notify')
+    await new Promise(resolve => setTimeout(resolve, 30))
+    assert.deepEqual(plugin.openedSessions, [])
+    const ack = JSON.parse(plugin.remoteUpdates.find(entry => entry.patch.focusAck).patch.focusAck)
+    assert.equal(ack.nonce, 'f-nonce-3')
+    assert.equal(ack.ok, false)
+  } finally {
+    plugin.dispose()
+  }
+})
+
+test('client.js watches focus requests through settings events instead of a polling interval', () => {
+  assert.doesNotMatch(clientSource, /setInterval/)
+  assert.match(clientSource, /\$on\('settings\/document-updated'/)
+  assert.match(clientSource, /uiWorkspace/)
+  assert.match(clientSource, /describeNamespace\(settings, fresh\)/)
 })
