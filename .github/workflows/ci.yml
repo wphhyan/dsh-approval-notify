@@ -12,10 +12,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: '24'
       - name: Syntax check
         run: npm run check
       - name: Unit tests
@@ -29,6 +29,7 @@ jobs:
           const required = [
             'index.js',
             'client.js',
+            'lib/exec.js',
             'lib/notify.js',
             'lib/click-bridge.js',
             'lib/state.js',
@@ -62,10 +63,10 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: '24'
       - name: Build the helper
         run: bash helper/build.sh
       - name: Verify signature and version
