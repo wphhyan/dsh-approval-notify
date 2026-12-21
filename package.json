@@ -3,7 +3,7 @@
   "version": "2.0.8",
   "description": "macOS Notification Center alerts for the four moments a DSH agent waits on you — tool approval, ask_user_question, a finished turn, and a session error — with clickable banners that bring DSH back to the front.",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "wphhyan",
   "homepage": "https://github.com/wphhyan/dsh-approval-notify#readme",
   "repository": {

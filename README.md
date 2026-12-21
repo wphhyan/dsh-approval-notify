@@ -7,7 +7,7 @@ Agent 停下来等你时，弹一条 macOS 通知中心横幅：工具审批、a
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
 [![npm](https://img.shields.io/npm/v/@wphhyan/dsh-approval-notify?color=CB3837)](https://www.npmjs.com/package/@wphhyan/dsh-approval-notify)
 ![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.1-4B6BFB)
-![license](https://img.shields.io/badge/license-MIT-green)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 ![CI](https://github.com/wphhyan/dsh-approval-notify/actions/workflows/ci.yml/badge.svg)
 
 | 时刻 | 事件源 | 默认 |
@@ -90,4 +90,4 @@ helper 的调试模式：`--status` 打印通知授权状态（0 未决定 / 1 �
 
 ## 许可
 
-MIT
+[MITNC-1.0](LICENSE)（MIT + No Claude）
