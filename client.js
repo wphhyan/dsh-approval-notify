@@ -754,7 +754,7 @@ window.__ModuleLoader__.load({
         : values[entry.key] !== false)
 
       if (viewMode === 'summary') {
-        return h('div', { style: styles.detail }, status === '' ? t('statusEmpty') : status)
+        return h('span', { style: styles.detail }, status === '' ? t('statusEmpty') : status)
       }
 
       return h('div', { style: styles.wrap },
@@ -1244,6 +1244,24 @@ window.__ModuleLoader__.load({
           else startFocusWatch()
         } catch {}
 
+        function SectionIcon({ size = 16, active = false }) {
+          const edge = typeof size === 'number' && size > 0 ? size : 16
+          return h('svg', {
+            width: edge,
+            height: edge,
+            viewBox: '0 0 24 24',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: active ? 1.85 : 1.6,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': 'true',
+          },
+            h('path', { d: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9' }),
+            h('path', { d: 'M13.73 21a2 2 0 0 1-3.46 0' }),
+          )
+        }
+
         const Page = props => h(PageView, { ...props, remote, t, locale, onSyncLocale: reportLocale })
 
         // DSH 0.3.x: the row's configure page on the Plugins page and a
@@ -1258,6 +1276,10 @@ window.__ModuleLoader__.load({
           order: 56,
           label: () => t('tab'),
         }, Page))
+        ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+          name: 'settings.section.icon',
+          id: 'approval-notify',
+        }, SectionIcon))
 
       },
     }

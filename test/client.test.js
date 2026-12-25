@@ -351,3 +351,31 @@ test('client.js watches focus requests through settings events instead of a poll
   assert.match(clientSource, /uiWorkspace/)
   assert.match(clientSource, /describeNamespace\(settings, fresh\)/)
 })
+
+test('client.js registers a settings.section.icon matching the settings.section id', () => {
+  const { registeredSlots } = loadClientPlugin()
+  const iconSlot = registeredSlots.find(entry => entry.meta.name === 'settings.section.icon')
+  assert.ok(iconSlot, 'settings.section.icon slot must be registered')
+  assert.equal(iconSlot.meta.id, 'approval-notify')
+
+  const normal = iconSlot.component({ size: 16, active: false })
+  assert.equal(normal.type, 'svg')
+  assert.equal(normal.props.width, 16)
+  assert.equal(normal.props.height, 16)
+  assert.equal(normal.props.stroke, 'currentColor')
+  assert.equal(normal.children.length, 2)
+
+  const active = iconSlot.component({ size: 20, active: true })
+  assert.equal(active.props.width, 20)
+  assert.ok(active.props.strokeWidth > 1.6)
+})
+
+test('client.js renders plugins.row.config summary view as an inline span', () => {
+  const { registeredSlots } = loadClientPlugin()
+  const rowSlot = registeredSlots.find(entry => entry.meta.name === 'plugins.row.config')
+  assert.ok(rowSlot, 'plugins.row.config slot must be registered')
+
+  const tree = rowSlot.component({ view: 'summary' })
+  const summaryTree = tree.type(tree.props)
+  assert.equal(summaryTree.type, 'span')
+})

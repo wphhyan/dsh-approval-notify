@@ -54,7 +54,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 - **点击切回**关闭，或手动开启「允许退回『脚本编辑器』通道」时，才会退回 `osascript display notification`：无需授权，但 macOS 会把横幅归到 **「脚本编辑器 / Script Editor」** 名下，且不能点击。若「点击切回」开启且兜底开关保持关闭，helper 未授权、失败或缺失时不会弹出「脚本编辑器」横幅（若开启了提示音，会通过 `afplay` 播放一次兜底提示音）。
 - 两种通道都需要系统通知权限与未开启专注模式；被静音时都会静默丢弃。
 - **helper 会复制到稳定目录**：首次使用时复制到 `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` 并向 LaunchServices 注册，插件升级时会按版本标记自动同步更新，避免升级后旧横幅点不开；卸载插件不会自动删除该目录，如需彻底清理可手动移除。
-- **点击直达来源会话**：DSH 0.3.0-rc.4 没有会话级深链接，因此 helper 把被点击横幅的通知标识追加到 `~/Library/Application Support/dsh-approval-notify/clicks.jsonl`（权限 `0600`，只含标识与时间）。Host 监听新增记录并映射回来源会话（审批、提问、出错对应各自会话；多条「完成」合并时指向最近完成的会话），写入一次性 `focusRequest`；前端收到设置更新事件后调用 DSH 自带的 `uiWorkspace.openSession(sessionId)` 切换会话，不需要常驻轮询。自检通知、未知或过期标识只聚焦 DSH；前端没有 `uiWorkspace` 或会话已不存在时也安全退回只聚焦。映射只保存在当前 Host 进程内，DSH 重启前的旧横幅只能聚焦。
+- **点击直达来源会话**：DSH 0.3.x 没有会话级深链接，因此 helper 把被点击横幅的通知标识追加到 `~/Library/Application Support/dsh-approval-notify/clicks.jsonl`（权限 `0600`，只含标识与时间）。Host 监听新增记录并映射回来源会话（审批、提问、出错对应各自会话；多条「完成」合并时指向最近完成的会话），写入一次性 `focusRequest`；前端收到设置更新事件后调用 DSH 自带的 `uiWorkspace.openSession(sessionId)` 切换会话，不需要常驻轮询。自检通知、未知或过期标识只聚焦 DSH；前端没有 `uiWorkspace` 或会话已不存在时也安全退回只聚焦。映射只保存在当前 Host 进程内，DSH 重启前的旧横幅只能聚焦。
 - 退出码 0 只代表通知服务**接受了请求**，不代表你看见了：专注模式、在系统设置里把「DSH Notify」（或兼容通道的「脚本编辑器」）静音、锁屏，都会静默丢弃。插件如实写"已提交"，不假装"已送达"。
 - 仅 macOS。其他平台上工具会报告渠道不可用。
 - 在「完全访问」权限模式下永远不会触发审批提醒：它直接拒绝需要审批的操作，根本不存在要广播的请求。要验证这条通道，切到「只读」或「工作区写入」。
@@ -81,7 +81,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 ```sh
 npm run check   # node --check 语法检查
-npm test        # node:test：14 个测试文件（79 项），覆盖纯函数、控制器、客户端、点击桥、状态文档、清单与 helper 校验
+npm test        # node:test：14 个测试文件（81 项），覆盖纯函数、控制器、客户端、点击桥、状态文档、清单与 helper 校验
 ```
 
 `helper/build.sh` 用 clang 重新编译 universal 的 `DSH Notify`（需要 macOS 与 Xcode 命令行工具），并把 `package.json` 版本写进 helper 的 `CFBundleShortVersionString`。CI 在 Ubuntu 上跑语法检查、单元测试与 `npm pack` 发布文件清单校验，另有一个 macOS job 负责构建 helper、校验签名/版本并冒烟测试 `--status`。推送 `v*` 标签会触发 `.github/workflows/publish.yml`，自动校验标签与 `package.json` 版本、运行检查与测试，并通过 npm OIDC Trusted Publishing 发布（附带 Sigstore provenance 签名）。
