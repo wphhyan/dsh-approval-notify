@@ -37,7 +37,7 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 
 ## What you get
 
-- **Clickable banners.** A ~600 KB `DSH Notify` helper app ships with the plugin (source in `helper/`, reproducible build script) and posts the banner from its own identity: clicking it brings the DSH desktop app to the front and opens the Session that raised the notification (using the app's own `dsh://open` when it is not running), or opens the page when only `dsh web` runs. The notification permission is requested only by the settings page's request button.
+- **Clickable banners with quick mute.** A ~600 KB `DSH Notify` helper app ships with the plugin (source in `helper/`, reproducible build script) and posts the banner from its own identity: clicking it brings the DSH desktop app to the front and opens the Session that raised the notification (using the app's own `dsh://open` when it is not running), or opens the page when only `dsh web` runs. Expanding the banner action menu also offers **Mute session 10m** to silence that session for 10 minutes without foregrounding DSH, with a one-click unmute button in Settings. The notification permission is requested only by the settings page's request button.
 - **Per-event custom alert tones with preview.** Defaults to approval Glass, question Ping, finish Tink, error Basso, and lets you pick from 14 macOS system tones, mute individual event kinds, or preview any tone directly from Settings; the system plays the tone with the banner so Focus/mute rules apply naturally.
 - **Auto-dismiss stale banners.** Once you answer an approval or `ask_user_question` in DSH, its stale banner is automatically removed from Notification Center (toggleable in Settings).
 - **Quiet hours (Do Not Disturb).** Configure an `HH:MM`–`HH:MM` window (including overnight ranges like `23:00`–`08:00`) that silences all reminders except test/self-check.
@@ -81,7 +81,7 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 
 ```sh
 npm run check   # syntax check with node --check
-npm test        # node:test: 14 test files (88 tests) covering pure functions, controller, client, click bridge, state, manifest, and helper
+npm test        # node:test: 14 test files (91 tests) covering pure functions, controller, client, click bridge, state, manifest, and helper
 ```
 
 `helper/build.sh` rebuilds the universal `DSH Notify` helper with clang (macOS plus the Xcode command line tools) and stamps the `package.json` version into `CFBundleShortVersionString`. CI runs the syntax check, the unit tests and a `npm pack` file-list assertion on Ubuntu, plus a macOS job that builds the helper, verifies its signature/version and smoke-tests `--status`. Pushing a `v*` tag triggers `.github/workflows/publish.yml`, which verifies the tag matches `package.json`, runs checks and tests, publishes to npm via OIDC Trusted Publishing (with Sigstore provenance), and creates the matching GitHub Release automatically.

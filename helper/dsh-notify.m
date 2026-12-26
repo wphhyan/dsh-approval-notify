@@ -44,13 +44,13 @@ static NSString *defaultClickFile(void) {
 @property (nonatomic, copy) NSString *url;
 @property (nonatomic, copy) NSString *clickFile;
 - (void)activateTarget;
-- (void)reportClick:(NSString *)clickId;
+- (void)reportClick:(NSString *)clickId action:(NSString *)action;
 @end
 
 @implementation DSHNotifyDelegate
 
 /// Append one click record for the Host plugin's tail watcher (best effort).
-- (void)reportClick:(NSString *)clickId {
+- (void)reportClick:(NSString *)clickId action:(NSString *)action {
   if ([clickId length] == 0) return;
   NSString *target = [self.clickFile length] > 0 ? self.clickFile : defaultClickFile();
   NSFileManager *fm = [NSFileManager defaultManager];
@@ -59,8 +59,10 @@ static NSString *defaultClickFile(void) {
   if (![fm fileExistsAtPath:target]) {
     [fm createFileAtPath:target contents:nil attributes:@{ NSFilePosixPermissions : @(0600) }];
   }
+  NSString *normalizedAction = [action length] > 0 ? action : @"OPEN";
   NSDictionary *record = @{
     @"id" : clickId,
+    @"action" : normalizedAction,
     @"at" : @([[NSDate date] timeIntervalSince1970] * 1000.0),
   };
   NSData *json = [NSJSONSerialization dataWithJSONObject:record options:0 error:nil];
@@ -130,10 +132,22 @@ static NSString *defaultClickFile(void) {
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
     didReceiveNotificationResponse:(UNNotificationResponse *)response
              withCompletionHandler:(void (^)(void))completionHandler {
+  NSString *clickId = response.notification.request.identifier;
+  NSString *actionId = response.actionIdentifier;
+  if ([actionId isEqualToString:@"MUTE_10M"]) {
+    // Quick mute: record the action for the Host without foregrounding DSH.
+    [self reportClick:clickId action:@"MUTE_10M"];
+    completionHandler();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+      exit(0);
+    });
+    return;
+  }
   // Record which banner was clicked before activating DSH. This path runs both
   // in the posting process (warm click) and in a fresh process macOS launches
   // for a banner whose poster already exited (cold click).
-  [self reportClick:response.notification.request.identifier];
+  [self reportClick:clickId action:@"OPEN"];
   completionHandler();
   // The system foregrounds this helper for a banner click right after the
   // response. Wait for that switch, then put DSH in front so the user ends up
@@ -196,6 +210,7 @@ int main(int argc, const char *argv[]) {
     NSString *identifier = nil;
     NSString *clickFile = nil;
     NSString *simulateClick = nil;
+    NSString *simulateAction = nil;
     NSString *dismissId = nil;
     NSString *reportPath = nil;
     NSString *activateNow = nil;
@@ -214,19 +229,21 @@ int main(int argc, const char *argv[]) {
       else if ((value = valueAfter(args, &i, @"--identifier")) != nil) identifier = value;
       else if ((value = valueAfter(args, &i, @"--click-file")) != nil) clickFile = value;
       else if ((value = valueAfter(args, &i, @"--simulate-click")) != nil) simulateClick = value;
+      else if ((value = valueAfter(args, &i, @"--action")) != nil) simulateAction = value;
       else if ((value = valueAfter(args, &i, @"--dismiss")) != nil) dismissId = value;
       else if ((value = valueAfter(args, &i, @"--report")) != nil) reportPath = value;
       else if ((value = valueAfter(args, &i, @"--timeout")) != nil) timeout = [value doubleValue];
       else if ([args[i] isEqualToString:@"--activate-now"]) activateNow = @"1";
     }
 
-    // An explicit action keeps the banner useful even for a click that lands on
-    // the action button rather than the banner body.
+    // Explicit actions let the user jump to DSH or mute the noisy session for 10m.
     UNNotificationAction *openAction =
         [UNNotificationAction actionWithIdentifier:@"OPEN" title:@"Open DSH" options:0];
+    UNNotificationAction *muteAction =
+        [UNNotificationAction actionWithIdentifier:@"MUTE_10M" title:@"Mute session 10m" options:0];
     UNNotificationCategory *category =
         [UNNotificationCategory categoryWithIdentifier:@"DSH_OPEN"
-                                              actions:@[ openAction ]
+                                              actions:@[ openAction, muteAction ]
                                     intentIdentifiers:@[]
                                               options:UNNotificationCategoryOptionNone];
 
@@ -242,7 +259,7 @@ int main(int argc, const char *argv[]) {
     // Diagnostic hook: exercise exactly the click record writer without
     // waiting for a real banner click. Never used by the delivery path.
     if ([simulateClick length] > 0) {
-      [delegate reportClick:simulateClick];
+      [delegate reportClick:simulateClick action:simulateAction];
       return 0;
     }
 

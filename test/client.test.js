@@ -392,4 +392,6 @@ test('client.js renders grouped switches, tone preview buttons, and clickable hi
   assert.equal(previewButtons.length, 4, 'each of the 4 tone selectors must have a preview button')
   assert.match(clientSource, /const SWITCH_GROUPS = \[/)
   assert.match(clientSource, /onOpenSession\(item\.sessionId\)/)
+  assert.match(clientSource, /clearMutedSessionsNow/)
+  assert.match(clientSource, /mutedSessionsCount > 0/)
 })

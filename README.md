@@ -37,7 +37,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 ## 它会做什么
 
-- **横幅可点击**：插件自带一个约 600 KB 的 `DSH Notify` 小应用（源码在 `helper/`，构建脚本可复现），从它自己的身份发送横幅；点一下横幅就把 DSH 切到前台并打开触发这条通知的会话（DSH 没在运行时用官方 `dsh://open` 拉起），只有 `dsh web` 在跑时则打开页面。授权只在设置页点「请求通知授权」时请求一次。
+- **横幅可点击且支持快捷静音**：插件自带一个约 600 KB 的 `DSH Notify` 小应用（源码在 `helper/`，构建脚本可复现），从它自己的身份发送横幅；点一下横幅就把 DSH 切到前台并打开触发这条通知的会话（DSH 没在运行时用官方 `dsh://open` 拉起），只有 `dsh web` 在跑时则打开页面；展开横幅操作菜单还可直接点 **Mute session 10m**，在不切前台的前提下将该会话临时静音 10 分钟，设置页可随时一键解除。授权只在设置页点「请求通知授权」时请求一次。
 - **提示音可按事件自定义并支持试听**：默认审批 Glass、提问 Ping、完成 Tink、出错 Basso，可在设置页按事件自由切换 14 种 macOS 系统提示音或单独静音，并支持一键试听；提示音随横幅交给系统播放，专注模式与静音照常生效。
 - **处理后自动撤回过期横幅**：在 DSH 中同意/拒绝审批或回答 `ask_user_question` 后，自动从通知中心撤回对应的旧横幅（可在设置页开关）。
 - **免打扰时段**：支持自定义 `HH:MM`–`HH:MM`（含跨午夜，如 `23:00`–`08:00`）免打扰时段，静音除测试/自检外的所有通知。
@@ -81,7 +81,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 ```sh
 npm run check   # node --check 语法检查
-npm test        # node:test：14 个测试文件（88 项），覆盖纯函数、控制器、客户端、点击桥、状态文档、清单与 helper 校验
+npm test        # node:test：14 个测试文件（91 项），覆盖纯函数、控制器、客户端、点击桥、状态文档、清单与 helper 校验
 ```
 
 `helper/build.sh` 用 clang 重新编译 universal 的 `DSH Notify`（需要 macOS 与 Xcode 命令行工具），并把 `package.json` 版本写进 helper 的 `CFBundleShortVersionString`。CI 在 Ubuntu 上跑语法检查、单元测试与 `npm pack` 发布文件清单校验，另有一个 macOS job 负责构建 helper、校验签名/版本并冒烟测试 `--status`。推送 `v*` 标签会触发 `.github/workflows/publish.yml`，自动校验标签与 `package.json` 版本、运行检查与测试、通过 npm OIDC Trusted Publishing 发布（附带 Sigstore provenance 签名），并自动创建对应的 GitHub Release。

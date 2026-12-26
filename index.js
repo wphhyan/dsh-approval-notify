@@ -127,6 +127,8 @@ export const Config = z.object({
     .description('「清零计数」：打开后将四类通知计数与最近事件清零，完成后自动关闭。'),
   refreshNow: z.boolean().default(false).volatile()
     .description('「刷新」：打开后重新探测 DSH Notify 的授权状态并刷新页面状态，完成后自动关闭。'),
+  clearMutedSessionsNow: z.boolean().default(false).volatile()
+    .description('「解除会话静音」：打开后清除所有通过通知横幅临时静音的会话，完成后自动关闭。'),
   previewToneRequest: z.string().default('').volatile()
     .description('「试听提示音」：写入 macOS 系统提示音名后播放一次试听音效，完成后自动清空。'),
   clientLocale: z.string().default('zh').volatile()
@@ -227,7 +229,7 @@ export function apply(ctx, config) {
   // and publish a volatile focusRequest for the renderer half.
   const stopClickWatcher = createClickWatcher({
     file: CLICK_EVENTS_FILE,
-    onIdentifier: identifier => { controller.handleClick(identifier) },
+    onIdentifier: (identifier, record) => { controller.handleClick(identifier, record?.action) },
     trace,
   })
   ctx.effect(() => () => stopClickWatcher())

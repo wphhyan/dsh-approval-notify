@@ -462,3 +462,91 @@ test('history records sessionId by default and omits it when redactDetails is en
   assert.equal('sessionId' in h.getState().history[0], false)
   h.controller.dispose()
 })
+
+test('banner MUTE_10M action mutes the originating session for 10 minutes without focusing DSH and can be cleared', async () => {
+  const h = createHarness()
+  const firstId = await h.controller.announceApproval({
+    callId: 'mute-1',
+    toolName: 'bash',
+    agent: { id: 'session-noisy' },
+  })
+  assert.equal(firstId, 'notif-1')
+
+  // Quick action mutes the session without publishing a focusRequest.
+  assert.equal(h.controller.handleClick(firstId, 'MUTE_10M'), true)
+  assert.equal(h.config.focusRequest, '')
+  assert.equal(h.controller.getSnapshot().mutedSessionsCount, 1)
+
+  // Subsequent notifications for the muted session are skipped; other sessions still deliver.
+  const mutedAttempt = await h.controller.announceApproval({
+    callId: 'mute-2',
+    toolName: 'bash',
+    agent: { id: 'session-noisy' },
+  })
+  assert.equal(mutedAttempt, '')
+  assert.match(h.controller.getSnapshot().lastSkip, /临时静音|temporarily muted/u)
+
+  const otherId = await h.controller.announceApproval({
+    callId: 'mute-other',
+    toolName: 'bash',
+    agent: { id: 'session-quiet' },
+  })
+  assert.equal(otherId, 'notif-2')
+
+  // Self-check bypasses session mutes.
+  const tested = await h.controller.runTest()
+  assert.equal(tested.ok, true)
+
+  // Settings action clears all temporary mutes immediately.
+  h.config.clearMutedSessionsNow = true
+  await h.controller.refresh('settings')
+  assert.equal(h.config.clearMutedSessionsNow, false)
+  assert.equal(h.controller.getSnapshot().mutedSessionsCount, 0)
+  const meta = JSON.parse(h.config.statusMetaJson)
+  assert.equal(meta.mutedSessionsCount, 0)
+  assert.deepEqual(meta.lastAction, { action: 'clearMutedSessionsNow', outcome: 'ok' })
+
+  const unmutedId = await h.controller.announceApproval({
+    callId: 'mute-3',
+    toolName: 'bash',
+    agent: { id: 'session-noisy' },
+  })
+  assert.equal(unmutedId, 'notif-4')
+  h.controller.dispose()
+})
+
+test('temporary session mutes expire automatically after 10 minutes', async () => {
+  const h = createHarness()
+  const id = await h.controller.announceApproval({
+    callId: 'expire-1',
+    toolName: 'bash',
+    agent: { id: 'session-expiring' },
+  })
+  assert.equal(h.controller.handleClick(id, 'MUTE_10M'), true)
+  assert.equal(h.controller.getSnapshot().mutedSessionsCount, 1)
+
+  // Advance clock past 10 minutes.
+  h.setNow(h.getNow() + 10 * 60 * 1000 + 1)
+  assert.equal(h.controller.getSnapshot().mutedSessionsCount, 0)
+  const resumed = await h.controller.announceApproval({
+    callId: 'expire-2',
+    toolName: 'bash',
+    agent: { id: 'session-expiring' },
+  })
+  assert.equal(resumed, 'notif-2')
+  h.controller.dispose()
+})
+
+test('clickTargets expire after 24 hours TTL', async () => {
+  const h = createHarness()
+  const id = await h.controller.announceApproval({
+    callId: 'ttl-1',
+    toolName: 'bash',
+    agent: { id: 'session-old' },
+  })
+  assert.equal(h.controller.handleClick(id), true)
+
+  h.setNow(h.getNow() + 24 * 60 * 60 * 1000 + 1)
+  assert.equal(h.controller.handleClick(id), false)
+  h.controller.dispose()
+})

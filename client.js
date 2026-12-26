@@ -205,6 +205,7 @@ window.__ModuleLoader__.load({
         buttonRefresh: '刷新',
         buttonReset: '清零计数',
         buttonResetConfirm: '确认清零？',
+        buttonUnmuteSessions: '解除会话静音（{count}）',
         buttonPreview: '试听',
         buttonWorking: '处理中…',
         feedbackRefreshOk: '状态已刷新。',
@@ -219,6 +220,7 @@ window.__ModuleLoader__.load({
         feedbackSettingsOk: '已打开系统通知设置。',
         feedbackSettingsFail: '无法打开系统设置，请手动进入「系统设置 → 通知」。',
         feedbackResetOk: '计数已清零。',
+        feedbackUnmuteOk: '已解除所有会话的临时静音。',
         feedbackPreviewOk: '提示音试听已播放。',
         feedbackPreviewFail: '无法播放该提示音，请检查系统声音设置。',
         feedbackJumpUnavailable: '当前界面不支持直接打开会话，请手动切换。',
@@ -301,6 +303,7 @@ window.__ModuleLoader__.load({
         buttonRefresh: 'Refresh',
         buttonReset: 'Reset counters',
         buttonResetConfirm: 'Confirm reset?',
+        buttonUnmuteSessions: 'Unmute sessions ({count})',
         buttonPreview: 'Preview',
         buttonWorking: 'Working…',
         feedbackRefreshOk: 'Status refreshed.',
@@ -315,6 +318,7 @@ window.__ModuleLoader__.load({
         feedbackSettingsOk: 'System notification settings opened.',
         feedbackSettingsFail: 'Could not open System Settings; open System Settings → Notifications manually.',
         feedbackResetOk: 'Counters reset.',
+        feedbackUnmuteOk: 'Temporary session mutes cleared.',
         feedbackPreviewOk: 'Alert tone preview played.',
         feedbackPreviewFail: 'Could not play the selected alert tone.',
         feedbackJumpUnavailable: 'Direct session jump is unavailable in this view.',
@@ -573,7 +577,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    const ACTION_KEYS = ['authorizeNow', 'testNow', 'diagnoseNow', 'openSettingsNow', 'resetCountersNow', 'refreshNow']
+    const ACTION_KEYS = ['authorizeNow', 'testNow', 'diagnoseNow', 'openSettingsNow', 'resetCountersNow', 'refreshNow', 'clearMutedSessionsNow']
 
     /**
      * Notification settings page under Settings → Approval notifications (and Plugins row config).
@@ -667,6 +671,7 @@ window.__ModuleLoader__.load({
               : { tone: 'warn', message: t('feedbackSettingsFail') }
           }
           if (action === 'resetCountersNow') return { tone: 'ok', message: t('feedbackResetOk') }
+          if (action === 'clearMutedSessionsNow') return { tone: 'ok', message: t('feedbackUnmuteOk') }
           if (action === 'previewTone') {
             return structured === 'ok'
               ? { tone: 'ok', message: t('feedbackPreviewOk') }
@@ -716,6 +721,9 @@ window.__ModuleLoader__.load({
         }
         if (action === 'resetCountersNow') {
           return { tone: 'ok', message: t('feedbackResetOk') }
+        }
+        if (action === 'clearMutedSessionsNow') {
+          return { tone: 'ok', message: t('feedbackUnmuteOk') }
         }
         return { tone: 'ok', message: t('feedbackActionDone') }
       }
@@ -839,6 +847,7 @@ window.__ModuleLoader__.load({
         if (Array.isArray(parsed)) history = parsed
       } catch {}
       const statusMeta = parseStatusMeta(values.statusMetaJson)
+      const mutedSessionsCount = Number(statusMeta?.mutedSessionsCount ?? 0)
       const dotReady = typeof statusMeta?.clickReady === 'boolean'
         ? statusMeta.clickReady
         : (status.includes('点击切回开') || status.includes('click-to-focus on'))
@@ -879,6 +888,12 @@ window.__ModuleLoader__.load({
             disabled: busy,
             onClick: handleResetClick,
           }, pendingAction === 'resetCountersNow' ? t('buttonWorking') : confirmReset ? t('buttonResetConfirm') : t('buttonReset')),
+          mutedSessionsCount > 0 ? h('button', {
+            key: 'clearMutedSessionsNow',
+            style: busy ? { ...styles.button, ...styles.busy } : styles.button,
+            disabled: busy,
+            onClick: () => void write({ clearMutedSessionsNow: true }),
+          }, pendingAction === 'clearMutedSessionsNow' ? t('buttonWorking') : fill(t('buttonUnmuteSessions'), { count: mutedSessionsCount })) : null,
         ),
         feedback === null ? null : h('div', {
           style: {
