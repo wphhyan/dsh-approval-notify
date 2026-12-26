@@ -33,6 +33,8 @@ function createHarness(overrides = {}) {
     status: '',
     details: '',
     historyJson: '[]',
+    previewToneRequest: '',
+    statusMetaJson: '{}',
     focusRequest: '',
     focusAck: '',
     ...overrides.config,
@@ -51,6 +53,7 @@ function createHarness(overrides = {}) {
   }
   const deliveries = []
   const dismissed = []
+  const previews = []
   const configWrites = []
   let authProbes = 0
   let frontmostApp = { bundleId: 'com.apple.Terminal', name: 'Terminal' }
@@ -82,6 +85,10 @@ function createHarness(overrides = {}) {
     dismiss: id => {
       dismissed.push(id)
       return true
+    },
+    previewTone: async tone => {
+      previews.push(tone)
+      return { ok: true, tone }
     },
     getFrontmost: async () => frontmostApp,
     getDshIsFrontmost: async () => frontmostApp.bundleId === 'com.deepseek.dsh',
@@ -126,6 +133,7 @@ function createHarness(overrides = {}) {
     config,
     deliveries,
     dismissed,
+    previews,
     configWrites,
     getAuthProbes: () => authProbes,
     getNow: () => currentNow,
@@ -418,5 +426,39 @@ test('statusMetaJson records structured clickReady state and action outcomes', a
   await h.controller.refresh('settings')
   meta = JSON.parse(h.config.statusMetaJson)
   assert.deepEqual(meta.lastAction, { action: 'resetCountersNow', outcome: 'ok' })
+  h.controller.dispose()
+})
+
+test('previewToneRequest plays the requested tone without re-probing helper auth and clears itself', async () => {
+  const h = createHarness()
+  await h.controller.refresh('activate')
+  assert.equal(h.getAuthProbes(), 1)
+
+  h.config.previewToneRequest = 'Submarine'
+  await h.controller.refresh('settings')
+  assert.deepEqual(h.previews, ['Submarine'])
+  assert.equal(h.config.previewToneRequest, '')
+  assert.equal(h.getAuthProbes(), 1)
+  const meta = JSON.parse(h.config.statusMetaJson)
+  assert.deepEqual(meta.lastAction, { action: 'previewTone', outcome: 'ok' })
+  h.controller.dispose()
+})
+
+test('history records sessionId by default and omits it when redactDetails is enabled', async () => {
+  const h = createHarness()
+  await h.controller.announceApproval({
+    callId: 'hist-1',
+    toolName: 'bash',
+    agent: { id: 'session-visible' },
+  })
+  assert.equal(h.getState().history[0].sessionId, 'session-visible')
+
+  h.config.redactDetails = true
+  await h.controller.announceApproval({
+    callId: 'hist-2',
+    toolName: 'bash',
+    agent: { id: 'session-hidden' },
+  })
+  assert.equal('sessionId' in h.getState().history[0], false)
   h.controller.dispose()
 })

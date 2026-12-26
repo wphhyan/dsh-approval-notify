@@ -78,4 +78,17 @@ test('lives under the profile plugin-data directory', () => {
   assert.ok(statePath().endsWith(path.join('plugin-data', 'dsh-approval-notify', 'state.json')))
 })
 
+test('preserves optional sessionId on history entries and omits empty values', () => {
+  writeState({
+    history: [
+      { kind: '审批', at: '2026-12-26T00:00:00.000Z', label: 'bash', channel: 'helper', sessionId: 'sess-1' },
+      { kind: '完成', at: '2026-12-26T00:01:00.000Z', label: 'proj', channel: 'helper', sessionId: '' },
+    ],
+  })
+  const state = readState()
+  assert.equal(state.history.length, 2)
+  assert.equal(state.history[0].sessionId, 'sess-1')
+  assert.equal('sessionId' in state.history[1], false)
+})
+
 test.after(() => fs.rmSync(directory, { recursive: true, force: true }))

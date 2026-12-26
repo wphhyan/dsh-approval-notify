@@ -58,6 +58,8 @@ test('shouldSkipSettingsRefresh does not skip when an action is armed, an input 
   }), false)
 
   assert.equal(hasPendingAction(makeReader({ refreshNow: true })), true)
+  assert.equal(hasPendingAction(makeReader({ previewToneRequest: 'Ping' })), true)
+  assert.equal(hasPendingAction(makeReader({ previewToneRequest: '   ' })), false)
 
   assert.equal(shouldSkipSettingsRefresh({
     reason: 'settings',

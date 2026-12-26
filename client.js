@@ -61,14 +61,34 @@ window.__ModuleLoader__.load({
       historyRow: {
         display: 'flex',
         justifyContent: 'space-between',
+        alignItems: 'center',
         gap: '10px',
         fontSize: '12px',
         padding: '6px 8px',
         borderRadius: '8px',
+        border: '1px solid transparent',
         background: 'var(--dsw-alias-bg-layer-2)',
         color: 'var(--dsw-alias-label-primary)',
+        width: '100%',
+        textAlign: 'left',
+      },
+      historyRowClickable: {
+        cursor: 'pointer',
+        border: '1px solid var(--dsw-alias-border-l1)',
       },
       historyMeta: { color: 'var(--dsw-alias-label-secondary)', flexShrink: 0 },
+      historyAction: { color: 'var(--dsw-alias-label-primary)', fontWeight: 500, marginLeft: '6px' },
+      toneControls: { display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 },
+      previewButton: {
+        padding: '6px 10px',
+        borderRadius: '8px',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: 'var(--dsw-alias-bg-layer-2)',
+        color: 'var(--dsw-alias-label-primary)',
+        cursor: 'pointer',
+        fontSize: '12px',
+        flexShrink: 0,
+      },
       row: { display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' },
       fieldRow: {
         display: 'flex',
@@ -167,11 +187,15 @@ window.__ModuleLoader__.load({
       zh: {
         tab: '审批提醒',
         labelStatus: '状态',
-        labelMoments: '提醒哪些时刻',
+        labelMoments: '事件开关',
+        labelBehavior: '行为与隐私',
+        labelDelivery: '投递通道与高级选项',
         statusEmpty: '（暂无状态，点「刷新」重试）',
         rawSummary: '命名空间原始值',
         historySummary: '最近通知记录（{count}）',
         historyEmpty: '暂无通知记录。',
+        historyOpen: '打开会话',
+        historyJumpHint: '点击带有来源会话的记录可直接跳转。',
         pillOn: '开',
         pillOff: '关',
         buttonAuthorize: '请求通知授权',
@@ -181,6 +205,7 @@ window.__ModuleLoader__.load({
         buttonRefresh: '刷新',
         buttonReset: '清零计数',
         buttonResetConfirm: '确认清零？',
+        buttonPreview: '试听',
         buttonWorking: '处理中…',
         feedbackRefreshOk: '状态已刷新。',
         feedbackActionDone: '已执行，结果见上方状态。',
@@ -194,6 +219,9 @@ window.__ModuleLoader__.load({
         feedbackSettingsOk: '已打开系统通知设置。',
         feedbackSettingsFail: '无法打开系统设置，请手动进入「系统设置 → 通知」。',
         feedbackResetOk: '计数已清零。',
+        feedbackPreviewOk: '提示音试听已播放。',
+        feedbackPreviewFail: '无法播放该提示音，请检查系统声音设置。',
+        feedbackJumpUnavailable: '当前界面不支持直接打开会话，请手动切换。',
         labelFinishQuiet: '完成提醒策略',
         labelFinishQuietMode: '静音条件',
         finishQuietHint: '控制「回合完成」何时静音：不跳过、DSH 在前台时跳过，或离开键盘满空闲阈值才提醒。审批、提问和出错不受影响。',
@@ -255,11 +283,15 @@ window.__ModuleLoader__.load({
       en: {
         tab: 'Approval notifications',
         labelStatus: 'Status',
-        labelMoments: 'Which moments to announce',
+        labelMoments: 'Event switches',
+        labelBehavior: 'Behavior & privacy',
+        labelDelivery: 'Delivery & advanced',
         statusEmpty: '(no status yet — press Refresh)',
         rawSummary: 'Raw namespace values',
         historySummary: 'Recent notifications ({count})',
         historyEmpty: 'No notifications recorded yet.',
+        historyOpen: 'Open session',
+        historyJumpHint: 'Click an entry with a source session to jump directly.',
         pillOn: 'On',
         pillOff: 'Off',
         buttonAuthorize: 'Request notification permission',
@@ -269,6 +301,7 @@ window.__ModuleLoader__.load({
         buttonRefresh: 'Refresh',
         buttonReset: 'Reset counters',
         buttonResetConfirm: 'Confirm reset?',
+        buttonPreview: 'Preview',
         buttonWorking: 'Working…',
         feedbackRefreshOk: 'Status refreshed.',
         feedbackActionDone: 'Done — see the status above.',
@@ -282,6 +315,9 @@ window.__ModuleLoader__.load({
         feedbackSettingsOk: 'System notification settings opened.',
         feedbackSettingsFail: 'Could not open System Settings; open System Settings → Notifications manually.',
         feedbackResetOk: 'Counters reset.',
+        feedbackPreviewOk: 'Alert tone preview played.',
+        feedbackPreviewFail: 'Could not play the selected alert tone.',
+        feedbackJumpUnavailable: 'Direct session jump is unavailable in this view.',
         labelFinishQuiet: 'Finish reminder policy',
         labelFinishQuietMode: 'Quiet policy',
         finishQuietHint: 'Controls when turn-finished reminders stay quiet: never skip, skip while DSH is frontmost, or wait until you have been idle. Approvals, questions and errors are unaffected.',
@@ -342,19 +378,34 @@ window.__ModuleLoader__.load({
       },
     }
 
-    /** Switch definitions rendered in order; copy comes from the dictionary. */
-    const SWITCHES = [
-      { key: 'enabled', nameKey: 'switchEnabledName', hintKey: 'switchEnabledHint' },
-      { key: 'approvals', nameKey: 'switchApprovalsName', hintKey: 'switchApprovalsHint' },
-      { key: 'questions', nameKey: 'switchQuestionsName', hintKey: 'switchQuestionsHint' },
-      { key: 'finishes', nameKey: 'switchFinishesName', hintKey: 'switchFinishesHint' },
-      { key: 'errors', nameKey: 'switchErrorsName', hintKey: 'switchErrorsHint' },
-      { key: 'sound', nameKey: 'switchSoundName', hintKey: 'switchSoundHint' },
-      { key: 'redactDetails', nameKey: 'switchRedactName', hintKey: 'switchRedactHint', defaultOn: false },
-      { key: 'clickable', nameKey: 'switchClickableName', hintKey: 'switchClickableHint' },
-      { key: 'osascriptFallback', nameKey: 'switchOsascriptFallbackName', hintKey: 'switchOsascriptFallbackHint', defaultOn: false },
-      { key: 'autoDismiss', nameKey: 'switchAutoDismissName', hintKey: 'switchAutoDismissHint' },
-      { key: 'scheduled', nameKey: 'switchScheduledName', hintKey: 'switchScheduledHint', defaultOn: false },
+    /** Grouped switch definitions rendered as three focused cards. */
+    const SWITCH_GROUPS = [
+      {
+        labelKey: 'labelMoments',
+        items: [
+          { key: 'enabled', nameKey: 'switchEnabledName', hintKey: 'switchEnabledHint' },
+          { key: 'approvals', nameKey: 'switchApprovalsName', hintKey: 'switchApprovalsHint' },
+          { key: 'questions', nameKey: 'switchQuestionsName', hintKey: 'switchQuestionsHint' },
+          { key: 'finishes', nameKey: 'switchFinishesName', hintKey: 'switchFinishesHint' },
+          { key: 'errors', nameKey: 'switchErrorsName', hintKey: 'switchErrorsHint' },
+        ],
+      },
+      {
+        labelKey: 'labelBehavior',
+        items: [
+          { key: 'sound', nameKey: 'switchSoundName', hintKey: 'switchSoundHint' },
+          { key: 'redactDetails', nameKey: 'switchRedactName', hintKey: 'switchRedactHint', defaultOn: false },
+          { key: 'autoDismiss', nameKey: 'switchAutoDismissName', hintKey: 'switchAutoDismissHint' },
+          { key: 'scheduled', nameKey: 'switchScheduledName', hintKey: 'switchScheduledHint', defaultOn: false },
+        ],
+      },
+      {
+        labelKey: 'labelDelivery',
+        items: [
+          { key: 'clickable', nameKey: 'switchClickableName', hintKey: 'switchClickableHint' },
+          { key: 'osascriptFallback', nameKey: 'switchOsascriptFallbackName', hintKey: 'switchOsascriptFallbackHint', defaultOn: false },
+        ],
+      },
     ]
 
     const TONE_OPTIONS = [
@@ -528,7 +579,7 @@ window.__ModuleLoader__.load({
      * Notification settings page under Settings → Approval notifications (and Plugins row config).
      * @param {object} props - slot props plus the lazy remote resolver and translator.
      */
-    function PageView({ remote, t, locale, view: viewMode, onSyncLocale }) {
+    function PageView({ remote, t, locale, view: viewMode, onSyncLocale, onOpenSession }) {
       const [view, setView] = useState(null)
       const [error, setError] = useState(null)
       const [busy, setBusy] = useState(false)
@@ -616,6 +667,11 @@ window.__ModuleLoader__.load({
               : { tone: 'warn', message: t('feedbackSettingsFail') }
           }
           if (action === 'resetCountersNow') return { tone: 'ok', message: t('feedbackResetOk') }
+          if (action === 'previewTone') {
+            return structured === 'ok'
+              ? { tone: 'ok', message: t('feedbackPreviewOk') }
+              : { tone: 'warn', message: t('feedbackPreviewFail') }
+          }
         }
         const text = String(statusText ?? '')
         const lower = text.toLowerCase()
@@ -695,26 +751,30 @@ window.__ModuleLoader__.load({
           return
         }
         const triggered = ACTION_KEYS.filter(key => patch[key] === true)
+        const previewing = typeof patch.previewToneRequest === 'string' && patch.previewToneRequest !== ''
+        const activeAction = triggered[0] ?? (previewing ? 'previewTone' : null)
         setBusy(true)
-        setPendingAction(triggered[0] ?? null)
+        setPendingAction(activeAction)
         setFeedback(null)
         try {
           unwrapRemote(await settings.update(NS, patch, undefined))
           let latestStatus = ''
           let latestMeta = null
-          if (triggered.length > 0) {
+          if (triggered.length > 0 || previewing) {
             let latestView
             if (typeof settings.describe === 'function') {
-              const deadline = Date.now() + (patch.authorizeNow === true ? 12000 : 6000)
-              let delay = 250
+              const deadline = Date.now() + (patch.authorizeNow === true ? 12000 : previewing ? 3500 : 6000)
+              let delay = previewing ? 180 : 250
               while (mountedRef.current && Date.now() < deadline) {
                 await new Promise(resolve => setTimeout(resolve, delay))
-                delay = 400
+                delay = previewing ? 250 : 400
                 if (!mountedRef.current) return
                 const candidate = await describeNamespace(settings, true)
                 if (candidate !== undefined) {
                   latestView = candidate
-                  if (triggered.every(key => candidate.value?.[key] !== true)) break
+                  const flagsDone = triggered.every(key => candidate.value?.[key] !== true)
+                  const previewDone = !previewing || String(candidate.value?.previewToneRequest ?? '') === ''
+                  if (flagsDone && previewDone) break
                 }
               }
             }
@@ -751,8 +811,8 @@ window.__ModuleLoader__.load({
           } else {
             await load()
           }
-          if (triggered.length > 0 && mountedRef.current) {
-            setFeedback(feedbackForAction(triggered[0], latestStatus, latestMeta))
+          if (activeAction !== null && mountedRef.current) {
+            setFeedback(feedbackForAction(activeAction, latestStatus, latestMeta))
           }
         } catch (caught) {
           if (mountedRef.current) {
@@ -828,9 +888,9 @@ window.__ModuleLoader__.load({
           },
           role: feedback.tone === 'ok' ? 'status' : 'alert',
         }, feedback.message),
-        h('div', { style: styles.card },
-          h('div', { style: styles.label }, t('labelMoments')),
-          ...SWITCHES.map(entry => h(Switch, {
+        ...SWITCH_GROUPS.map(group => h('div', { key: group.labelKey, style: styles.card },
+          h('div', { style: styles.label }, t(group.labelKey)),
+          ...group.items.map(entry => h(Switch, {
             key: entry.key,
             name: t(entry.nameKey),
             hint: t(entry.hintKey),
@@ -839,7 +899,7 @@ window.__ModuleLoader__.load({
             t,
             onToggle: () => void write({ [entry.key]: !switchValue(entry) }),
           })),
-        ),
+        )),
         h('div', { style: styles.card },
           h('div', { style: styles.label }, t('labelFinishQuiet')),
           h('div', { style: styles.fieldRow },
@@ -889,18 +949,27 @@ window.__ModuleLoader__.load({
             const current = typeof values[entry.key] === 'string' && values[entry.key] !== ''
               ? values[entry.key]
               : entry.fallback
+            const canPreview = !busy && current !== 'none'
             return h('div', { key: entry.key, style: styles.fieldRow },
               h('div', { style: styles.fieldText },
                 h('div', { style: styles.name }, t(entry.labelKey)),
               ),
-              h('select', {
-                style: styles.select,
-                value: current,
-                disabled: busy,
-                onChange: event => void write({ [entry.key]: event.target.value }),
-              },
-                h('option', { value: 'none' }, t('toneNone')),
-                ...TONE_OPTIONS.map(tone => h('option', { key: tone, value: tone }, tone)),
+              h('div', { style: styles.toneControls },
+                h('select', {
+                  style: styles.select,
+                  value: current,
+                  disabled: busy,
+                  onChange: event => void write({ [entry.key]: event.target.value }),
+                },
+                  h('option', { value: 'none' }, t('toneNone')),
+                  ...TONE_OPTIONS.map(tone => h('option', { key: tone, value: tone }, tone)),
+                ),
+                h('button', {
+                  type: 'button',
+                  style: canPreview ? styles.previewButton : { ...styles.previewButton, ...styles.busy },
+                  disabled: !canPreview,
+                  onClick: () => void write({ previewToneRequest: current }),
+                }, t('buttonPreview')),
               ),
             )
           }),
@@ -961,10 +1030,34 @@ window.__ModuleLoader__.load({
           history.length === 0
             ? h('div', { style: styles.hint }, t('historyEmpty'))
             : h('div', { style: styles.historyList },
-                ...history.map((item, idx) => h('div', { key: `${item.at}-${idx}`, style: styles.historyRow },
-                  h('span', {}, `${item.kind} · ${item.label}`),
-                  h('span', { style: styles.historyMeta }, `${String(item.at ?? '').slice(11, 19)} · ${item.channel}`),
-                )),
+                history.some(item => typeof item.sessionId === 'string' && item.sessionId !== '')
+                  ? h('div', { style: styles.hint }, t('historyJumpHint'))
+                  : null,
+                ...history.map((item, idx) => {
+                  const hasSession = typeof item.sessionId === 'string' && item.sessionId !== ''
+                  const metaText = `${String(item.at ?? '').slice(11, 19)} · ${item.channel}`
+                  if (hasSession) {
+                    return h('button', {
+                      key: `${item.at}-${idx}`,
+                      type: 'button',
+                      style: { ...styles.historyRow, ...styles.historyRowClickable },
+                      onClick: () => {
+                        const opened = typeof onOpenSession === 'function' ? onOpenSession(item.sessionId) : false
+                        if (!opened) setFeedback({ tone: 'warn', message: t('feedbackJumpUnavailable') })
+                      },
+                    },
+                      h('span', {}, `${item.kind} · ${item.label}`),
+                      h('span', { style: styles.historyMeta },
+                        metaText,
+                        h('span', { style: styles.historyAction }, t('historyOpen')),
+                      ),
+                    )
+                  }
+                  return h('div', { key: `${item.at}-${idx}`, style: styles.historyRow },
+                    h('span', {}, `${item.kind} · ${item.label}`),
+                    h('span', { style: styles.historyMeta }, metaText),
+                  )
+                }),
               ),
         ),
         view === null ? null : h('details', {},
@@ -1303,7 +1396,7 @@ window.__ModuleLoader__.load({
           )
         }
 
-        const Page = props => h(PageView, { ...props, remote, t, locale, onSyncLocale: reportLocale })
+        const Page = props => h(PageView, { ...props, remote, t, locale, onSyncLocale: reportLocale, onOpenSession: openClickedSession })
 
         // DSH 0.3.x: the row's configure page on the Plugins page and a
         // Settings navigation entry. Both receive the standard slot props.

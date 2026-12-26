@@ -16,6 +16,7 @@ import {
   helperAuthorization,
   helperAvailable,
   isSupported,
+  previewTone,
   refreshHelperAuthorization,
   requestAuthorization,
 } from './lib/notify.js'
@@ -126,6 +127,8 @@ export const Config = z.object({
     .description('「清零计数」：打开后将四类通知计数与最近事件清零，完成后自动关闭。'),
   refreshNow: z.boolean().default(false).volatile()
     .description('「刷新」：打开后重新探测 DSH Notify 的授权状态并刷新页面状态，完成后自动关闭。'),
+  previewToneRequest: z.string().default('').volatile()
+    .description('「试听提示音」：写入 macOS 系统提示音名后播放一次试听音效，完成后自动清空。'),
   clientLocale: z.string().default('zh').volatile()
     .description('由设置页写入的界面语言（zh / en）；Host 用它选择通知与状态文案。'),
   status: z.string().default('').volatile()
@@ -201,6 +204,7 @@ export function apply(ctx, config) {
     writeConfig,
     deliver,
     dismiss: dismissNotification,
+    previewTone,
     getFrontmost,
     getDshIsFrontmost,
     getIdleSeconds,

@@ -38,12 +38,12 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 ## 它会做什么
 
 - **横幅可点击**：插件自带一个约 600 KB 的 `DSH Notify` 小应用（源码在 `helper/`，构建脚本可复现），从它自己的身份发送横幅；点一下横幅就把 DSH 切到前台并打开触发这条通知的会话（DSH 没在运行时用官方 `dsh://open` 拉起），只有 `dsh web` 在跑时则打开页面。授权只在设置页点「请求通知授权」时请求一次。
-- **提示音可按事件自定义**：默认审批 Glass、提问 Ping、完成 Tink、出错 Basso，可在设置页按事件自由切换 14 种 macOS 系统提示音或单独静音；提示音随横幅交给系统播放，专注模式与静音照常生效。
+- **提示音可按事件自定义并支持试听**：默认审批 Glass、提问 Ping、完成 Tink、出错 Basso，可在设置页按事件自由切换 14 种 macOS 系统提示音或单独静音，并支持一键试听；提示音随横幅交给系统播放，专注模式与静音照常生效。
 - **处理后自动撤回过期横幅**：在 DSH 中同意/拒绝审批或回答 `ask_user_question` 后，自动从通知中心撤回对应的旧横幅（可在设置页开关）。
 - **免打扰时段**：支持自定义 `HH:MM`–`HH:MM`（含跨午夜，如 `23:00`–`08:00`）免打扰时段，静音除测试/自检外的所有通知。
 - **通知内容从简**：可选隐藏横幅中的工具名、提问内容与会话名，仅提示有事件发生，方便在共享屏幕或公共场合保护隐私。
 - **该安静时安静**：完成提醒支持三档策略（不跳过 / DSH 前台时跳过 / 离开键盘才提醒）；空闲模式使用系统空闲时间，阈值可调；同一会话 5 秒内只有一条完成提醒；多个会话在 4 秒内同时结束会合并成一条；出错提醒支持同会话间隔与全局窗口上限；同一 `callId` 3 秒内只提醒一次。
-- **设置页**在 **设置 → 审批提醒**（也可在侧边栏 **插件** 页打开本插件的配置页）：带状态指示灯的状态卡、十一个主开关、完成提醒策略、免打扰时段、四类自定义提示音、五个阈值输入、最近 10 条通知记录，以及六个按钮——**请求通知授权**、**发送测试通知**、**自检**、**打开系统通知设置**、**刷新**、**清零计数**（二次点击确认防误触）。点击按钮会显示处理中状态与执行结果反馈。
+- **设置页**在 **设置 → 审批提醒**（也可在侧边栏 **插件** 页打开本插件的配置页）：带状态指示灯的状态卡、三组分类开关（事件开关 / 行为与隐私 / 投递通道与高级选项）、完成提醒策略、免打扰时段、四类自定义提示音与试听按钮、五个阈值输入、可点击直达来源会话的最近 10 条通知记录，以及六个按钮——**请求通知授权**、**发送测试通知**、**自检**、**打开系统通知设置**、**刷新**、**清零计数**（二次点击确认防误触）。点击按钮会显示处理中状态与执行结果反馈。
 - **给 Agent 的工具**：`dsh_approval_notify`，支持 `status`、`test`、`diagnose`；旧名 `approval_notify` 保留为别名，已有提示词不用改。
 - **文案跟随界面语言**：设置页通过 DSH 的 locale 服务注册中英文字典，切换语言即时生效；Host 侧从页面写入的 `clientLocale` 选择通知、状态行与工具输出的语言（中文用中文，其他语言用英文）。
 
@@ -81,10 +81,10 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 ```sh
 npm run check   # node --check 语法检查
-npm test        # node:test：14 个测试文件（84 项），覆盖纯函数、控制器、客户端、点击桥、状态文档、清单与 helper 校验
+npm test        # node:test：14 个测试文件（88 项），覆盖纯函数、控制器、客户端、点击桥、状态文档、清单与 helper 校验
 ```
 
-`helper/build.sh` 用 clang 重新编译 universal 的 `DSH Notify`（需要 macOS 与 Xcode 命令行工具），并把 `package.json` 版本写进 helper 的 `CFBundleShortVersionString`。CI 在 Ubuntu 上跑语法检查、单元测试与 `npm pack` 发布文件清单校验，另有一个 macOS job 负责构建 helper、校验签名/版本并冒烟测试 `--status`。推送 `v*` 标签会触发 `.github/workflows/publish.yml`，自动校验标签与 `package.json` 版本、运行检查与测试，并通过 npm OIDC Trusted Publishing 发布（附带 Sigstore provenance 签名）。
+`helper/build.sh` 用 clang 重新编译 universal 的 `DSH Notify`（需要 macOS 与 Xcode 命令行工具），并把 `package.json` 版本写进 helper 的 `CFBundleShortVersionString`。CI 在 Ubuntu 上跑语法检查、单元测试与 `npm pack` 发布文件清单校验，另有一个 macOS job 负责构建 helper、校验签名/版本并冒烟测试 `--status`。推送 `v*` 标签会触发 `.github/workflows/publish.yml`，自动校验标签与 `package.json` 版本、运行检查与测试、通过 npm OIDC Trusted Publishing 发布（附带 Sigstore provenance 签名），并自动创建对应的 GitHub Release。
 
 helper 的调试模式：`--status` 打印通知授权状态（0 未决定 / 1 拒绝 / 2 允许 / 3 临时 provisional / 4 瞬时 ephemeral），`--request` 请求一次授权，`--dismiss <id>` 撤回指定横幅，`--activate-now --focus-url dsh://open` 只做窗口聚焦，`--simulate-click <id> --click-file <path>` 只写入一条点击记录用于排查，无参数启动等同于点击一条过期通知；投递时 Web GUI 地址通过 `0600` 临时文件（`--url-file`，helper 读取后立即删除；手动调试也可使用 `DSH_NOTIFY_URL`）传入，不出现在进程参数里。
 

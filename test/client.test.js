@@ -247,7 +247,7 @@ test('client.js shows working state and result feedback for action buttons', () 
     assert.ok(registeredDictionaries[lang].feedbackAuthorizeDenied, `${lang}.feedbackAuthorizeDenied must exist`)
   }
   assert.match(clientSource, /pendingAction === action\.key \? t\('buttonWorking'\)/)
-  assert.match(clientSource, /feedbackForAction\(triggered\[0\], latestStatus, latestMeta\)/)
+  assert.match(clientSource, /feedbackForAction\(activeAction, latestStatus, latestMeta\)/)
   assert.match(clientSource, /parseStatusMeta\(values\.statusMetaJson\)/)
 })
 
@@ -379,4 +379,17 @@ test('client.js renders plugins.row.config summary view as an inline span', () =
   const tree = rowSlot.component({ view: 'summary' })
   const summaryTree = tree.type(tree.props)
   assert.equal(summaryTree.type, 'span')
+})
+
+test('client.js renders grouped switches, tone preview buttons, and clickable history session links', () => {
+  const { registeredSlots, registeredDictionaries } = loadClientPlugin()
+  const settingsSlot = registeredSlots.find(entry => entry.meta.name === 'settings.section')
+  const tree = settingsSlot.component({ view: 'full' })
+  const pageViewTree = tree.type(tree.props)
+  const elements = collectElements(pageViewTree)
+
+  const previewButtons = elements.filter(el => el.type === 'button' && el.children.includes(registeredDictionaries.zh.buttonPreview))
+  assert.equal(previewButtons.length, 4, 'each of the 4 tone selectors must have a preview button')
+  assert.match(clientSource, /const SWITCH_GROUPS = \[/)
+  assert.match(clientSource, /onOpenSession\(item\.sessionId\)/)
 })
