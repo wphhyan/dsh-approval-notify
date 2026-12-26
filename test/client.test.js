@@ -247,7 +247,8 @@ test('client.js shows working state and result feedback for action buttons', () 
     assert.ok(registeredDictionaries[lang].feedbackAuthorizeDenied, `${lang}.feedbackAuthorizeDenied must exist`)
   }
   assert.match(clientSource, /pendingAction === action\.key \? t\('buttonWorking'\)/)
-  assert.match(clientSource, /feedbackForAction\(triggered\[0\], latestStatus\)/)
+  assert.match(clientSource, /feedbackForAction\(triggered\[0\], latestStatus, latestMeta\)/)
+  assert.match(clientSource, /parseStatusMeta\(values\.statusMetaJson\)/)
 })
 
 test('client.js reads active locale from DSH 0.3 LocaleSnapshot objects', async () => {

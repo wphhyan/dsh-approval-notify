@@ -581,7 +581,42 @@ window.__ModuleLoader__.load({
         }
       }, [load, onSyncLocale])
 
-      const feedbackForAction = (action, statusText) => {
+      const parseStatusMeta = raw => {
+        if (typeof raw !== 'string' || raw === '') return null
+        try {
+          const parsed = JSON.parse(raw)
+          return parsed !== null && typeof parsed === 'object' ? parsed : null
+        } catch {
+          return null
+        }
+      }
+
+      const feedbackForAction = (action, statusText, statusMeta = null) => {
+        const structured = statusMeta?.lastAction?.action === action ? statusMeta.lastAction.outcome : null
+        if (structured !== null) {
+          if (action === 'refreshNow') return { tone: 'ok', message: t('feedbackRefreshOk') }
+          if (action === 'testNow') {
+            return structured === 'ok'
+              ? { tone: 'ok', message: t('feedbackTestOk') }
+              : { tone: 'warn', message: t('feedbackTestFailed') }
+          }
+          if (action === 'diagnoseNow') {
+            return structured === 'ok'
+              ? { tone: 'ok', message: t('feedbackDiagnoseOk') }
+              : { tone: 'warn', message: t('feedbackDiagnoseFail') }
+          }
+          if (action === 'authorizeNow') {
+            if (structured === 'ok') return { tone: 'ok', message: t('feedbackAuthorizeOk') }
+            if (structured === 'denied' || structured === 'missing') return { tone: 'warn', message: t('feedbackAuthorizeDenied') }
+            return { tone: 'ok', message: t('feedbackAuthorizePending') }
+          }
+          if (action === 'openSettingsNow') {
+            return structured === 'ok'
+              ? { tone: 'ok', message: t('feedbackSettingsOk') }
+              : { tone: 'warn', message: t('feedbackSettingsFail') }
+          }
+          if (action === 'resetCountersNow') return { tone: 'ok', message: t('feedbackResetOk') }
+        }
         const text = String(statusText ?? '')
         const lower = text.toLowerCase()
         if (action === 'refreshNow') {
@@ -666,6 +701,7 @@ window.__ModuleLoader__.load({
         try {
           unwrapRemote(await settings.update(NS, patch, undefined))
           let latestStatus = ''
+          let latestMeta = null
           if (triggered.length > 0) {
             let latestView
             if (typeof settings.describe === 'function') {
@@ -687,6 +723,7 @@ window.__ModuleLoader__.load({
               setView(latestView)
               setError(null)
               latestStatus = latestView.value?.status ?? ''
+              latestMeta = parseStatusMeta(latestView.value?.statusMetaJson)
             } else {
               await load()
             }
@@ -715,7 +752,7 @@ window.__ModuleLoader__.load({
             await load()
           }
           if (triggered.length > 0 && mountedRef.current) {
-            setFeedback(feedbackForAction(triggered[0], latestStatus))
+            setFeedback(feedbackForAction(triggered[0], latestStatus, latestMeta))
           }
         } catch (caught) {
           if (mountedRef.current) {
@@ -741,9 +778,13 @@ window.__ModuleLoader__.load({
         const parsed = JSON.parse(typeof values.historyJson === 'string' ? values.historyJson : '[]')
         if (Array.isArray(parsed)) history = parsed
       } catch {}
+      const statusMeta = parseStatusMeta(values.statusMetaJson)
+      const dotReady = typeof statusMeta?.clickReady === 'boolean'
+        ? statusMeta.clickReady
+        : (status.includes('点击切回开') || status.includes('click-to-focus on'))
       const dotColor = !enabled
         ? '#94a3b8'
-        : (status.includes('点击切回开') || status.includes('click-to-focus on'))
+        : dotReady
           ? '#22c55e'
           : '#f59e0b'
       const quietMode = values.finishQuiet === 'off' || values.finishQuiet === 'focused' || values.finishQuiet === 'idle'

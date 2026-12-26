@@ -81,7 +81,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 ```sh
 npm run check   # node --check 语法检查
-npm test        # node:test：14 个测试文件（81 项），覆盖纯函数、控制器、客户端、点击桥、状态文档、清单与 helper 校验
+npm test        # node:test：14 个测试文件（84 项），覆盖纯函数、控制器、客户端、点击桥、状态文档、清单与 helper 校验
 ```
 
 `helper/build.sh` 用 clang 重新编译 universal 的 `DSH Notify`（需要 macOS 与 Xcode 命令行工具），并把 `package.json` 版本写进 helper 的 `CFBundleShortVersionString`。CI 在 Ubuntu 上跑语法检查、单元测试与 `npm pack` 发布文件清单校验，另有一个 macOS job 负责构建 helper、校验签名/版本并冒烟测试 `--status`。推送 `v*` 标签会触发 `.github/workflows/publish.yml`，自动校验标签与 `package.json` 版本、运行检查与测试，并通过 npm OIDC Trusted Publishing 发布（附带 Sigstore provenance 签名）。

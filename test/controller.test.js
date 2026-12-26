@@ -394,3 +394,29 @@ test('removing a session drops its click targets while other sessions remain cli
   assert.equal(JSON.parse(h.config.focusRequest).sessionId, 'session-b')
   h.controller.dispose()
 })
+
+test('statusMetaJson records structured clickReady state and action outcomes', async () => {
+  const h = createHarness()
+  await h.controller.refresh('activate')
+  let meta = JSON.parse(h.config.statusMetaJson)
+  assert.equal(meta.v, 1)
+  assert.equal(meta.enabled, true)
+  assert.equal(meta.clickReady, true)
+  assert.equal(meta.helperAuth, 'authorized')
+
+  h.config.testNow = true
+  await h.controller.refresh('settings')
+  meta = JSON.parse(h.config.statusMetaJson)
+  assert.deepEqual(meta.lastAction, { action: 'testNow', outcome: 'ok' })
+
+  h.config.diagnoseNow = true
+  await h.controller.refresh('settings')
+  meta = JSON.parse(h.config.statusMetaJson)
+  assert.deepEqual(meta.lastAction, { action: 'diagnoseNow', outcome: 'ok' })
+
+  h.config.resetCountersNow = true
+  await h.controller.refresh('settings')
+  meta = JSON.parse(h.config.statusMetaJson)
+  assert.deepEqual(meta.lastAction, { action: 'resetCountersNow', outcome: 'ok' })
+  h.controller.dispose()
+})

@@ -81,7 +81,7 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 
 ```sh
 npm run check   # syntax check with node --check
-npm test        # node:test: 14 test files (81 tests) covering pure functions, controller, client, click bridge, state, manifest, and helper
+npm test        # node:test: 14 test files (84 tests) covering pure functions, controller, client, click bridge, state, manifest, and helper
 ```
 
 `helper/build.sh` rebuilds the universal `DSH Notify` helper with clang (macOS plus the Xcode command line tools) and stamps the `package.json` version into `CFBundleShortVersionString`. CI runs the syntax check, the unit tests and a `npm pack` file-list assertion on Ubuntu, plus a macOS job that builds the helper, verifies its signature/version and smoke-tests `--status`. Pushing a `v*` tag triggers `.github/workflows/publish.yml`, which verifies the tag matches `package.json`, runs checks and tests, and publishes to npm via OIDC Trusted Publishing (with Sigstore provenance).

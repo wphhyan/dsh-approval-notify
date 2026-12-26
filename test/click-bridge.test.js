@@ -85,3 +85,36 @@ test('click bridge picks up the first click when the click file does not exist y
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('click bridge truncates oversized click logs on startup and after drain without losing new clicks', async () => {
+  const { statSync } = await import('node:fs')
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'dsh-click-bridge-'))
+  const file = path.join(dir, 'clicks.jsonl')
+  const seen = []
+  let stop
+  try {
+    const stale = `${JSON.stringify({ id: 'stale-big', pad: 'x'.repeat(256), at: 0 })}\n`
+    writeFileSync(file, stale, { mode: 0o600 })
+    stop = createClickWatcher({
+      file,
+      interval: 40,
+      maxBytes: 128,
+      onIdentifier: identifier => seen.push(identifier),
+    })
+    assert.equal(statSync(file).size, 0)
+    assert.deepEqual(seen, [])
+
+    const burst = `${JSON.stringify({ id: 'burst-1', pad: 'y'.repeat(160), at: 1 })}\n`
+    appendFileSync(file, burst)
+    await delay(180)
+    assert.deepEqual(seen, ['burst-1'])
+    assert.equal(statSync(file).size, 0)
+
+    appendFileSync(file, `${JSON.stringify({ id: 'after-truncate', at: 2 })}\n`)
+    await delay(180)
+    assert.deepEqual(seen, ['burst-1', 'after-truncate'])
+  } finally {
+    stop?.()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { TONES, escapeAppleScript, notificationScript, truncate } from '../lib/notify.js'
+import { TONES, escapeAppleScript, notificationScript, resolveFallbackSoundFile, truncate } from '../lib/notify.js'
 
 test('truncate flattens whitespace and bounds the banner body', () => {
   assert.equal(truncate('  a\n\nb\tc  '), 'a b c')
@@ -38,4 +38,17 @@ test('every event kind has a stable system tone', () => {
   assert.equal(TONES.question, 'Ping')
   assert.equal(TONES.finish, 'Tink')
   assert.equal(TONES.error, 'Basso')
+})
+
+test('resolveFallbackSoundFile matches configured system tone and falls back to Glass', () => {
+  const existing = new Set([
+    '/System/Library/Sounds/Glass.aiff',
+    '/System/Library/Sounds/Basso.aiff',
+  ])
+  const exists = file => existing.has(file)
+  assert.equal(resolveFallbackSoundFile('Basso', exists), '/System/Library/Sounds/Basso.aiff')
+  assert.equal(resolveFallbackSoundFile('Ping', exists), '/System/Library/Sounds/Glass.aiff')
+  assert.equal(resolveFallbackSoundFile('../etc/passwd', exists), '/System/Library/Sounds/Glass.aiff')
+  assert.equal(resolveFallbackSoundFile('', exists), '/System/Library/Sounds/Glass.aiff')
+  assert.equal(resolveFallbackSoundFile('Basso', () => false), '')
 })

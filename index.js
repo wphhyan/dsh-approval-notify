@@ -134,6 +134,8 @@ export const Config = z.object({
     .description('只读：渠道、前台应用、声音来源与排查提示。'),
   historyJson: z.string().default('[]').volatile()
     .description('只读：最近 10 条已投递通知的 JSON 摘要，供设置页展示。'),
+  statusMetaJson: z.string().default('{}').volatile()
+    .description('只读：状态灯与最近一次按钮动作的结构化 JSON 元数据，供设置页稳定渲染。'),
   focusRequest: z.string().default('').volatile()
     .description('只读：点击通知后由 Host 写入的会话定位请求（含 sessionId 与一次性 nonce），供本插件前端消费。'),
   focusAck: z.string().default('').volatile()

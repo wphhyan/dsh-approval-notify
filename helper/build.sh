@@ -58,7 +58,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSHumanReadableCopyright</key>
-  <string>MIT licensed; part of dsh-approval-notify.</string>
+  <string>MITNC-1.0 licensed; part of dsh-approval-notify.</string>
 </dict>
 </plist>
 PLIST
