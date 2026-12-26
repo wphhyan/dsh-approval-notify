@@ -25,12 +25,13 @@ test('clampNumber bounds values and falls back on NaN', () => {
   assert.equal(clampNumber('bad', 15, 3600, 60), 60)
 })
 
-test('resolveQuietMode honors finishQuiet and legacy switches', () => {
+test('resolveQuietMode honors finishQuiet and defaults to focused', () => {
   const reader = map => key => map[key]
-  assert.equal(resolveQuietMode(reader({ finishQuiet: 'idle', skipWhenFocused: true })), 'idle')
-  assert.equal(resolveQuietMode(reader({ finishQuiet: '', idleOnly: true })), 'idle')
-  assert.equal(resolveQuietMode(reader({ finishQuiet: '', idleOnly: false, skipWhenFocused: true })), 'focused')
-  assert.equal(resolveQuietMode(reader({ finishQuiet: '', idleOnly: false, skipWhenFocused: false })), 'off')
+  assert.equal(resolveQuietMode(reader({ finishQuiet: 'idle' })), 'idle')
+  assert.equal(resolveQuietMode(reader({ finishQuiet: 'off' })), 'off')
+  assert.equal(resolveQuietMode(reader({ finishQuiet: 'focused' })), 'focused')
+  assert.equal(resolveQuietMode(reader({ finishQuiet: '' })), 'focused')
+  assert.equal(resolveQuietMode(reader({})), 'focused')
 })
 
 test('formatSoundLabel localizes system, afplay, error, and off states', () => {

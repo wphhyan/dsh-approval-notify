@@ -858,7 +858,7 @@ window.__ModuleLoader__.load({
           : '#f59e0b'
       const quietMode = values.finishQuiet === 'off' || values.finishQuiet === 'focused' || values.finishQuiet === 'idle'
         ? values.finishQuiet
-        : values.idleOnly === true ? 'idle' : values.skipWhenFocused === false ? 'off' : 'focused'
+        : 'focused'
       const switchValue = entry => (entry.defaultOn === false
         ? values[entry.key] === true
         : values[entry.key] !== false)

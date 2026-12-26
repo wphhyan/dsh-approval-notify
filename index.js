@@ -75,12 +75,8 @@ export const Config = z.object({
     .description('会话出错（模型请求失败、回合异常结束）时提醒。'),
   sound: z.boolean().default(true).volatile()
     .description('通知随横幅播放提示音，可按事件自定义提示音。'),
-  skipWhenFocused: z.boolean().default(true).volatile()
-    .description('已弃用：由 finishQuiet 取代；仅用于读取旧配置。'),
-  idleOnly: z.boolean().default(false).volatile()
-    .description('已弃用：由 finishQuiet 取代；仅用于读取旧配置。'),
-  finishQuiet: z.string().default('').volatile()
-    .description('完成提醒的安静策略：focused（DSH 在前台时跳过）/ idle（离开键盘才提醒）/ off（不跳过）；空值兼容旧开关。'),
+  finishQuiet: z.string().default('focused').volatile()
+    .description('完成提醒的安静策略：focused（DSH 在前台时跳过）/ idle（离开键盘才提醒）/ off（不跳过）。'),
   idleSeconds: z.number().default(60).volatile()
     .description('空闲模式的阈值（秒）：空闲满这么久才发「完成」提醒。'),
   finishCoalesceMs: z.number().default(4000).volatile()

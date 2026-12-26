@@ -10,8 +10,6 @@ function makeReader(overrides = {}) {
     finishes: true,
     errors: true,
     sound: true,
-    skipWhenFocused: true,
-    idleOnly: false,
     finishQuiet: 'focused',
     idleSeconds: 60,
     finishCoalesceMs: 4000,

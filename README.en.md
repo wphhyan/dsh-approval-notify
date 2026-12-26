@@ -70,9 +70,10 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 ## Implementation
 
 - `lib/controller.js` / `lib/tool.js` / `lib/format.js` / `lib/quiet-hours.js` — Cordis-decoupled orchestration and pure logic layers with full end-to-end unit tests.
-- `lib/notify.js` — launches `helper/DSHNotify.app` via `open -n -g -a` with event-driven `fs.watch` report detection (plus `--dismiss` for stale banners and the click-log path passed to the helper); falls back to AppleScript + `osascript` only when click-to-focus is off or `osascriptFallback` is enabled, otherwise plays a fallback tone via `afplay` when sound is enabled.
+- `lib/platform.js` — cross-platform capability abstraction and adapter registry ready for future Linux/Windows backends.
+- `lib/notify.js` — dispatches post/dismiss commands through a private `inbox` spool directory to the single-instance on-demand `helper/DSHNotify.app` daemon (`open -g -a`, reusing warm daemon instances without spawning extra processes); falls back to AppleScript + `osascript` only when click-to-focus is off or `osascriptFallback` is enabled, otherwise plays a fallback tone via `afplay` when sound is enabled.
 - `lib/click-bridge.js` — tails newly appended click records from the helper, accepting only complete JSON lines added after startup and ignoring old records or malformed lines.
-- `helper/dsh-notify.m` — about 385 lines of Objective-C: deliver through `UNUserNotificationCenter`, keep a run loop alive for the click, record the notification identifier on click, then activate `com.deepseek.dsh` or open the web GUI URL; `helper/build.sh` compiles universal (arm64 + x86_64) and ad-hoc signs it.
+- `helper/dsh-notify.m` — Objective-C notification helper supporting `flock`-guarded single-instance `--daemon` mode (auto-exits on idle), `UNUserNotificationCenter` delivery, quick-mute action, click logging, and cold-click Web GUI recovery via `last-url.txt` (mode `0600`); `helper/build.sh` compiles universal (arm64 + x86_64) and ad-hoc signs it.
 - `lib/system.js` — non-blocking async frontmost-app and idle probes through `lsappinfo` / `ioreg` (5 s cache), plus opening the notification settings pane; `lib/exec.js` holds the shared short-lived subprocess runner.
 - `lib/state.js` — atomic counters, last event, and the recent 10-entry history under `plugin-data` (tolerating older state documents), with automatic `debug.log` rotation above 64 KB.
 - `client.js` — the settings page, reading and writing this plugin's settings namespace through `ctx.remote.settings`; listens for `settings/document-updated`, calls `uiWorkspace.openSession` on a banner click, and writes back `focusAck`.
@@ -81,7 +82,7 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 
 ```sh
 npm run check   # syntax check with node --check
-npm test        # node:test: 14 test files (91 tests) covering pure functions, controller, client, click bridge, state, manifest, and helper
+npm test        # node:test: 15 test files (94 tests) covering pure functions, platform abstraction, controller, client, click bridge, state, manifest, and helper
 ```
 
 `helper/build.sh` rebuilds the universal `DSH Notify` helper with clang (macOS plus the Xcode command line tools) and stamps the `package.json` version into `CFBundleShortVersionString`. CI runs the syntax check, the unit tests and a `npm pack` file-list assertion on Ubuntu, plus a macOS job that builds the helper, verifies its signature/version and smoke-tests `--status`. Pushing a `v*` tag triggers `.github/workflows/publish.yml`, which verifies the tag matches `package.json`, runs checks and tests, publishes to npm via OIDC Trusted Publishing (with Sigstore provenance), and creates the matching GitHub Release automatically.

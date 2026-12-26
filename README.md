@@ -70,9 +70,10 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 ## 实现
 
 - `lib/controller.js` / `lib/tool.js` / `lib/format.js` / `lib/quiet-hours.js` —— 与 Cordis 解耦的纯逻辑与编排层，支持全链路端到端单元测试。
-- `lib/notify.js` —— 通过 `open -n -g -a` + `fs.watch` 事件驱动回报启动 `helper/DSHNotify.app`（支持 `--dismiss` 自动撤回，并向 helper 传入点击日志路径）；仅在关闭「点击切回」或手动开启 `osascriptFallback` 时退回 `osascript`，否则仅在开启提示音时通过 `afplay` 播放兜底提示音。
+- `lib/platform.js` —— 跨平台通知能力抽象与适配器注册表，为后续扩展 Linux / Windows 后端预留统一接口。
+- `lib/notify.js` —— 通过 `inbox` 私有命令队列 + `open -g -a` 按需拉起单实例守护 `helper/DSHNotify.app`（复用活跃守护进程避免高频通知堆叠进程，支持自动撤回与冷点击 URL 持久化）；仅在关闭「点击切回」或手动开启 `osascriptFallback` 时退回 `osascript`，否则仅在开启提示音时通过 `afplay` 播放兜底提示音。
 - `lib/click-bridge.js` —— 增量监听 helper 追加的点击记录，只处理启动后新增的完整 JSON 行，忽略旧记录与坏行。
-- `helper/dsh-notify.m` —— 约 385 行 Objective-C：用 `UNUserNotificationCenter` 投递、保持 run loop 等待点击、点击后记录通知标识并激活 `com.deepseek.dsh` 或打开 Web GUI；`helper/build.sh` 用 clang 编译 universal（arm64 + x86_64）并 ad-hoc 签名。
+- `helper/dsh-notify.m` —— Objective-C 通知助手：支持 `flock` 单实例按需 `--daemon` 守护（空闲自动退出）、`UNUserNotificationCenter` 投递、快捷静音动作、点击后记录通知标识并激活 `com.deepseek.dsh` 或通过 `last-url.txt`（0600）冷启动恢复 Web GUI；`helper/build.sh` 用 clang 编译 universal（arm64 + x86_64）并 ad-hoc 签名。
 - `lib/system.js` —— 用异步 `lsappinfo` / `ioreg` 探测前台应用与系统空闲时间（5 秒缓存）、打开系统通知面板；`lib/exec.js` 提供共用的短命子进程封装。
 - `lib/state.js` —— `plugin-data` 下的原子计数、最近事件与最近 10 条历史记录（兼容旧版状态文档），并在 `debug.log` 超过 64 KB 时自动轮转。
 - `client.js` —— 设置页，通过 `ctx.remote.settings` 读写本插件的设置命名空间；监听 `settings/document-updated` 事件，点击横幅后调用 `uiWorkspace.openSession` 并回写 `focusAck`。
@@ -81,7 +82,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 
 ```sh
 npm run check   # node --check 语法检查
-npm test        # node:test：14 个测试文件（91 项），覆盖纯函数、控制器、客户端、点击桥、状态文档、清单与 helper 校验
+npm test        # node:test：15 个测试文件（94 项），覆盖纯函数、跨平台抽象、控制器、客户端、点击桥、状态文档、清单与 helper 校验
 ```
 
 `helper/build.sh` 用 clang 重新编译 universal 的 `DSH Notify`（需要 macOS 与 Xcode 命令行工具），并把 `package.json` 版本写进 helper 的 `CFBundleShortVersionString`。CI 在 Ubuntu 上跑语法检查、单元测试与 `npm pack` 发布文件清单校验，另有一个 macOS job 负责构建 helper、校验签名/版本并冒烟测试 `--status`。推送 `v*` 标签会触发 `.github/workflows/publish.yml`，自动校验标签与 `package.json` 版本、运行检查与测试、通过 npm OIDC Trusted Publishing 发布（附带 Sigstore provenance 签名），并自动创建对应的 GitHub Release。

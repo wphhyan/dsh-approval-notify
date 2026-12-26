@@ -11,31 +11,71 @@
 // Usage:
 //   dsh-notify --status                       # print authorization, then exit
 //   dsh-notify --request                      # ask once, print granted/denied
+//   dsh-notify --daemon [--inbox dir] [--lock-file path] [--last-url-file path]
+//              [--click-file path] [--timeout 120]
 //   dsh-notify --title T [--subtitle S] [--body B] [--sound Glass]
 //              [--activate com.deepseek.dsh] [--focus-url dsh://open]
 //              [--url https://...]
 //              [--identifier key] [--click-file path] [--timeout 120]
 //   dsh-notify --activate-now --activate com.deepseek.dsh [--url ...]
-//   dsh-notify --simulate-click key [--click-file path]   # diagnostic only
+//   dsh-notify --simulate-click key [--action OPEN|MUTE_10M] [--click-file path]
 //
-// A banner click appends {"id":"<notification identifier>","at":<ms>} to the
-// click file before activating DSH. The Host plugin owns the identifier →
-// session mapping and turns that record into in-app session navigation.
+// A banner click appends {"id":"<notification identifier>","action":"OPEN|MUTE_10M","at":<ms>}
+// to the click file before activating DSH. The Host plugin owns the identifier →
+// session mapping and turns that record into in-app session navigation or 10m mute.
 //
-// The posting process stays alive for `--timeout` seconds so a click can be
-// handled, then exits on its own.
+// In `--daemon` mode a single flock-guarded process serves all post/dismiss
+// commands from an inbox spool directory and exits automatically after `--timeout`
+// seconds of inactivity.
 
 #import <Cocoa/Cocoa.h>
 #import <UserNotifications/UserNotifications.h>
+#import <sys/file.h>
 
 /// Authorization values printed by `--status`:
 /// 0 not determined, 1 denied, 2 authorized, 3 provisional, 4 ephemeral.
 static NSString *const kDefaultBundleId = @"com.deepseek.dsh";
 
+static NSString *defaultAppSupportDir(void) {
+  return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/dsh-approval-notify"];
+}
+
 /// Shared append-only click log. Kept outside argv because cold-launched clicks
 /// arrive with no posting arguments, so the delegate must know it independently.
 static NSString *defaultClickFile(void) {
-  return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/dsh-approval-notify/clicks.jsonl"];
+  return [defaultAppSupportDir() stringByAppendingPathComponent:@"clicks.jsonl"];
+}
+
+/// Persisted web GUI URL (0600) so cold-launched clicks can still reopen `dsh web`.
+static NSString *defaultLastUrlFile(void) {
+  return [defaultAppSupportDir() stringByAppendingPathComponent:@"last-url.txt"];
+}
+
+static NSString *defaultInboxDir(void) {
+  return [defaultAppSupportDir() stringByAppendingPathComponent:@"inbox"];
+}
+
+static NSString *defaultLockFile(void) {
+  return [defaultAppSupportDir() stringByAppendingPathComponent:@"daemon.lock"];
+}
+
+static void saveLastUrl(NSString *url, NSString *lastUrlFile) {
+  if ([url length] == 0) return;
+  NSString *target = [lastUrlFile length] > 0 ? lastUrlFile : defaultLastUrlFile();
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSString *dir = [target stringByDeletingLastPathComponent];
+  [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+  NSData *data = [url dataUsingEncoding:NSUTF8StringEncoding];
+  if (data == nil) return;
+  [fm createFileAtPath:target contents:data attributes:@{ NSFilePosixPermissions : @(0600) }];
+}
+
+static NSString *loadLastUrl(NSString *lastUrlFile) {
+  NSString *target = [lastUrlFile length] > 0 ? lastUrlFile : defaultLastUrlFile();
+  NSString *raw = [NSString stringWithContentsOfFile:target encoding:NSUTF8StringEncoding error:nil];
+  if ([raw length] == 0) return nil;
+  NSString *trimmed = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  return [trimmed length] > 0 ? trimmed : nil;
 }
 
 @interface DSHNotifyDelegate : NSObject <UNUserNotificationCenterDelegate>
@@ -43,6 +83,9 @@ static NSString *defaultClickFile(void) {
 @property (nonatomic, copy) NSString *focusUrl;
 @property (nonatomic, copy) NSString *url;
 @property (nonatomic, copy) NSString *clickFile;
+@property (nonatomic, copy) NSString *lastUrlFile;
+@property (nonatomic, assign) BOOL daemonMode;
+@property (nonatomic, copy) void (^onActivity)(void);
 - (void)activateTarget;
 - (void)reportClick:(NSString *)clickId action:(NSString *)action;
 @end
@@ -109,8 +152,9 @@ static NSString *defaultClickFile(void) {
     if (focus != nil) openedFocusUrl = [[NSWorkspace sharedWorkspace] openURL:focus];
   }
   if (running || openedFocusUrl) return;
-  if ([self.url length] > 0) {
-    NSURL *target = [NSURL URLWithString:self.url];
+  NSString *webUrl = [self.url length] > 0 ? self.url : loadLastUrl(self.lastUrlFile);
+  if ([webUrl length] > 0) {
+    NSURL *target = [NSURL URLWithString:webUrl];
     if (target != nil) [[NSWorkspace sharedWorkspace] openURL:target];
   }
 }
@@ -132,21 +176,24 @@ static NSString *defaultClickFile(void) {
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
     didReceiveNotificationResponse:(UNNotificationResponse *)response
              withCompletionHandler:(void (^)(void))completionHandler {
+  if (self.onActivity != nil) self.onActivity();
   NSString *clickId = response.notification.request.identifier;
   NSString *actionId = response.actionIdentifier;
   if ([actionId isEqualToString:@"MUTE_10M"]) {
     // Quick mute: record the action for the Host without foregrounding DSH.
     [self reportClick:clickId action:@"MUTE_10M"];
     completionHandler();
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-      exit(0);
-    });
+    if (!self.daemonMode) {
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
+                     dispatch_get_main_queue(), ^{
+        exit(0);
+      });
+    }
     return;
   }
   // Record which banner was clicked before activating DSH. This path runs both
-  // in the posting process (warm click) and in a fresh process macOS launches
-  // for a banner whose poster already exited (cold click).
+  // in the posting/daemon process (warm click) and in a fresh process macOS
+  // launches for a banner whose poster already exited (cold click).
   [self reportClick:clickId action:@"OPEN"];
   completionHandler();
   // The system foregrounds this helper for a banner click right after the
@@ -155,10 +202,12 @@ static NSString *defaultClickFile(void) {
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
                  dispatch_get_main_queue(), ^{
     [self activateTarget];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-      exit(0);
-    });
+    if (!self.daemonMode) {
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
+                     dispatch_get_main_queue(), ^{
+        exit(0);
+      });
+    }
   });
 }
 
@@ -179,6 +228,11 @@ static void writeReport(NSString *path, NSString *line) {
   [line writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
+static NSString *stringField(NSDictionary *dict, NSString *key) {
+  id val = dict[key];
+  return [val isKindOfClass:[NSString class]] ? (NSString *)val : nil;
+}
+
 /// Keep the run loop alive briefly so a completion handler can fire.
 static void pump(NSTimeInterval seconds) {
   static BOOL launched = NO;
@@ -190,6 +244,76 @@ static void pump(NSTimeInterval seconds) {
     [NSApp finishLaunching];
   }
   [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+static void postNotificationRequest(
+    UNUserNotificationCenter *center,
+    DSHNotifyDelegate *delegate,
+    NSString *title,
+    NSString *subtitle,
+    NSString *body,
+    NSString *sound,
+    NSString *bundleId,
+    NSString *focusUrl,
+    NSString *url,
+    NSString *identifier,
+    NSString *reportPath,
+    BOOL exitOnFailure) {
+  if ([url length] > 0) {
+    saveLastUrl(url, delegate.lastUrlFile);
+  }
+  delegate.bundleId = [bundleId length] > 0 ? bundleId : kDefaultBundleId;
+  delegate.url = url;
+  BOOL desktopRunningAtPost = ([delegate.bundleId length] > 0
+      && [[NSRunningApplication runningApplicationsWithBundleIdentifier:delegate.bundleId] count] > 0);
+  delegate.focusUrl = (!desktopRunningAtPost && [url length] > 0) ? nil : focusUrl;
+
+  NSString *notifyId = [identifier length] > 0 ? identifier : [[NSUUID UUID] UUIDString];
+  void (^post)(void) = ^{
+    UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
+    content.title = title ?: @"";
+    if ([subtitle length] > 0) content.subtitle = subtitle;
+    content.body = body ?: @"";
+    content.categoryIdentifier = @"DSH_OPEN";
+    if ([sound length] > 0) content.sound = [UNNotificationSound soundNamed:sound];
+    UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:notifyId
+                                                                         content:content
+                                                                         trigger:nil];
+    [center addNotificationRequest:request withCompletionHandler:^(NSError *error) {
+      if (error != nil) {
+        fprintf(stderr, "error %s\n", error.localizedDescription.UTF8String ?: "unknown");
+        writeReport(reportPath, [NSString stringWithFormat:@"error %@", error.localizedDescription ?: @"unknown"]);
+        if (exitOnFailure) exit(3);
+        return;
+      }
+      writeReport(reportPath, @"ok");
+      if (exitOnFailure) {
+        fprintf(stdout, "ok\n");
+        fflush(stdout);
+      }
+    }];
+  };
+
+  // Never ask for authorization implicitly: a banner attempt must not pop a
+  // system dialog. `--request` is the only path that shows the prompt, and the
+  // settings page triggers it explicitly.
+  [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+    if (settings.authorizationStatus == UNAuthorizationStatusDenied) {
+      fprintf(stderr, "denied\n");
+      fflush(stderr);
+      writeReport(reportPath, @"denied");
+      if (exitOnFailure) exit(2);
+      return;
+    }
+    if (settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
+      fprintf(stderr, "unauthorized\n");
+      fflush(stderr);
+      writeReport(reportPath, @"unauthorized");
+      if (exitOnFailure) exit(4);
+      return;
+    }
+    post();
+  }];
 }
 
 int main(int argc, const char *argv[]) {
@@ -209,11 +333,15 @@ int main(int argc, const char *argv[]) {
     NSString *urlFile = nil;
     NSString *identifier = nil;
     NSString *clickFile = nil;
+    NSString *lastUrlFile = nil;
+    NSString *inboxDir = nil;
+    NSString *lockFile = nil;
     NSString *simulateClick = nil;
     NSString *simulateAction = nil;
     NSString *dismissId = nil;
     NSString *reportPath = nil;
     NSString *activateNow = nil;
+    BOOL daemonMode = NO;
     double timeout = 120.0;
 
     for (NSUInteger i = 0; i < args.count; i++) {
@@ -228,12 +356,16 @@ int main(int argc, const char *argv[]) {
       else if ((value = valueAfter(args, &i, @"--url-file")) != nil) urlFile = value;
       else if ((value = valueAfter(args, &i, @"--identifier")) != nil) identifier = value;
       else if ((value = valueAfter(args, &i, @"--click-file")) != nil) clickFile = value;
+      else if ((value = valueAfter(args, &i, @"--last-url-file")) != nil) lastUrlFile = value;
+      else if ((value = valueAfter(args, &i, @"--inbox")) != nil) inboxDir = value;
+      else if ((value = valueAfter(args, &i, @"--lock-file")) != nil) lockFile = value;
       else if ((value = valueAfter(args, &i, @"--simulate-click")) != nil) simulateClick = value;
       else if ((value = valueAfter(args, &i, @"--action")) != nil) simulateAction = value;
       else if ((value = valueAfter(args, &i, @"--dismiss")) != nil) dismissId = value;
       else if ((value = valueAfter(args, &i, @"--report")) != nil) reportPath = value;
       else if ((value = valueAfter(args, &i, @"--timeout")) != nil) timeout = [value doubleValue];
       else if ([args[i] isEqualToString:@"--activate-now"]) activateNow = @"1";
+      else if ([args[i] isEqualToString:@"--daemon"]) daemonMode = YES;
     }
 
     // Explicit actions let the user jump to DSH or mute the noisy session for 10m.
@@ -255,6 +387,8 @@ int main(int argc, const char *argv[]) {
     delegate.focusUrl = focusUrl;
     delegate.url = url;
     delegate.clickFile = clickFile ?: defaultClickFile();
+    delegate.lastUrlFile = lastUrlFile ?: defaultLastUrlFile();
+    delegate.daemonMode = daemonMode;
 
     // Diagnostic hook: exercise exactly the click record writer without
     // waiting for a real banner click. Never used by the delivery path.
@@ -299,13 +433,120 @@ int main(int argc, const char *argv[]) {
       return 1;
     }
 
-    // A click that arrives after the posting process exited launches this app
-    // without delivery flags (macOS may still pass system arguments). Treat that
-    // as "the user wants DSH back".
+    // Single-instance on-demand daemon: acquire an exclusive flock on lockFile,
+    // drain JSON command files from inboxDir, and exit after idle timeout.
+    if (daemonMode) {
+      NSFileManager *fm = [NSFileManager defaultManager];
+      NSString *spool = [inboxDir length] > 0 ? inboxDir : defaultInboxDir();
+      NSString *lockPath = [lockFile length] > 0 ? lockFile : defaultLockFile();
+      [fm createDirectoryAtPath:spool
+          withIntermediateDirectories:YES
+                           attributes:@{ NSFilePosixPermissions : @(0700) }
+                                error:nil];
+      [fm createDirectoryAtPath:[lockPath stringByDeletingLastPathComponent]
+          withIntermediateDirectories:YES
+                           attributes:nil
+                                error:nil];
+
+      int lockFd = open(lockPath.fileSystemRepresentation, O_CREAT | O_RDWR, 0600);
+      if (lockFd < 0 || flock(lockFd, LOCK_EX | LOCK_NB) != 0) {
+        if (lockFd >= 0) close(lockFd);
+        return 0;
+      }
+
+      [NSApp finishLaunching];
+
+      __block NSDate *lastActivity = [NSDate date];
+      double idleLimit = timeout > 0.5 ? timeout : 120.0;
+      delegate.onActivity = ^{
+        lastActivity = [NSDate date];
+      };
+
+      void (^drainInbox)(void) = ^{
+        NSArray<NSString *> *entries = [fm contentsOfDirectoryAtPath:spool error:nil];
+        if ([entries count] == 0) return;
+        NSArray<NSString *> *sorted = [entries sortedArrayUsingSelector:@selector(compare:)];
+        for (NSString *name in sorted) {
+          if (![name hasSuffix:@".json"]) continue;
+          NSString *fullPath = [spool stringByAppendingPathComponent:name];
+          NSData *data = [NSData dataWithContentsOfFile:fullPath];
+          [fm removeItemAtPath:fullPath error:nil];
+          if (data == nil) continue;
+          lastActivity = [NSDate date];
+          id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+          if (![parsed isKindOfClass:[NSDictionary class]]) continue;
+          NSDictionary *cmd = (NSDictionary *)parsed;
+          NSString *type = stringField(cmd, @"type");
+          NSString *cmdReport = stringField(cmd, @"report");
+          if ([type isEqualToString:@"ping"]) {
+            writeReport(cmdReport, @"ok");
+          } else if ([type isEqualToString:@"shutdown"]) {
+            writeReport(cmdReport, @"ok");
+            flock(lockFd, LOCK_UN);
+            close(lockFd);
+            exit(0);
+          } else if ([type isEqualToString:@"dismiss"]) {
+            NSString *idToDismiss = stringField(cmd, @"identifier");
+            if ([idToDismiss length] > 0) {
+              [center removeDeliveredNotificationsWithIdentifiers:@[ idToDismiss ]];
+            }
+            writeReport(cmdReport, @"ok");
+          } else if ([type isEqualToString:@"post"]) {
+            NSString *cmdClickFile = stringField(cmd, @"clickFile");
+            if ([cmdClickFile length] > 0) delegate.clickFile = cmdClickFile;
+            postNotificationRequest(
+                center,
+                delegate,
+                stringField(cmd, @"title"),
+                stringField(cmd, @"subtitle"),
+                stringField(cmd, @"body"),
+                stringField(cmd, @"sound"),
+                stringField(cmd, @"bundleId"),
+                stringField(cmd, @"focusUrl"),
+                stringField(cmd, @"url"),
+                stringField(cmd, @"identifier"),
+                cmdReport,
+                NO);
+          }
+        }
+      };
+
+      int inboxFd = open(spool.fileSystemRepresentation, O_EVTONLY);
+      dispatch_source_t watcher = nil;
+      if (inboxFd >= 0) {
+        watcher = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)inboxFd,
+                                         DISPATCH_VNODE_WRITE, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(watcher, ^{
+          drainInbox();
+        });
+        dispatch_source_set_cancel_handler(watcher, ^{
+          close(inboxFd);
+        });
+        dispatch_resume(watcher);
+      }
+
+      drainInbox();
+      while ([[NSDate date] timeIntervalSinceDate:lastActivity] < idleLimit) {
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+        drainInbox();
+      }
+      if (watcher != nil) dispatch_source_cancel(watcher);
+      flock(lockFd, LOCK_UN);
+      close(lockFd);
+      return 0;
+    }
+
+    // A click that arrives after the posting/daemon process exited launches this
+    // app without delivery flags (macOS may still pass system arguments). Recover
+    // the last persisted web GUI URL when DSH desktop is not running.
     BOOL hasDeliveryArgs = ([title length] > 0 || [body length] > 0 || [reportPath length] > 0);
     if (!hasDeliveryArgs && activateNow == nil) {
       delegate.bundleId = bundleId ?: kDefaultBundleId;
-      delegate.focusUrl = @"dsh://open";
+      NSString *recoveredUrl = [url length] > 0 ? url : loadLastUrl(delegate.lastUrlFile);
+      BOOL desktopRunning =
+          [[NSRunningApplication runningApplicationsWithBundleIdentifier:delegate.bundleId] count] > 0;
+      delegate.url = recoveredUrl;
+      delegate.focusUrl = (!desktopRunning && [recoveredUrl length] > 0) ? nil : @"dsh://open";
       // The system launches this app to deliver the click on a banner whose
       // posting process already exited. Wait for that response; the delegate
       // activates DSH. If no response arrives (plain `open`), fall back to an
@@ -319,6 +560,7 @@ int main(int argc, const char *argv[]) {
     if (activateNow != nil) {
       delegate.bundleId = bundleId ?: kDefaultBundleId;
       delegate.focusUrl = focusUrl ?: @"dsh://open";
+      if ([delegate.url length] == 0) delegate.url = loadLastUrl(delegate.lastUrlFile);
       [delegate activateTarget];
       pump(0.3);
       return 0;
@@ -344,58 +586,19 @@ int main(int argc, const char *argv[]) {
       }
     }
 
-    // When DSH desktop is not running at post time and a web GUI URL was given,
-    // clearing focusUrl keeps a click on the browser session instead of cold-launching
-    // an installed desktop app.
-    BOOL desktopRunningAtPost = ([bundleId length] > 0
-        && [[NSRunningApplication runningApplicationsWithBundleIdentifier:bundleId] count] > 0);
-    if (!desktopRunningAtPost && [url length] > 0) {
-      delegate.focusUrl = nil;
-    }
-
-    NSString *notifyId = [identifier length] > 0 ? identifier : [[NSUUID UUID] UUIDString];
-    void (^post)(void) = ^{
-      UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
-      content.title = title ?: @"";
-      if ([subtitle length] > 0) content.subtitle = subtitle;
-      content.body = body ?: @"";
-      content.categoryIdentifier = @"DSH_OPEN";
-      if ([sound length] > 0) content.sound = [UNNotificationSound soundNamed:sound];
-      UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:notifyId
-                                                                           content:content
-                                                                           trigger:nil];
-      [center addNotificationRequest:request withCompletionHandler:^(NSError *error) {
-        if (error != nil) {
-          fprintf(stderr, "error %s\n", error.localizedDescription.UTF8String ?: "unknown");
-          writeReport(reportPath, [NSString stringWithFormat:@"error %@", error.localizedDescription ?: @"unknown"]);
-          exit(3);
-        }
-        writeReport(reportPath, @"ok");
-        // The parent reads this line and stops waiting; the process stays alive
-        // afterwards so the click can still reach this delegate.
-        fprintf(stdout, "ok\n");
-        fflush(stdout);
-      }];
-    };
-
-    // Never ask for authorization implicitly: a banner attempt must not pop a
-    // system dialog. `--request` is the only path that shows the prompt, and the
-    // settings page triggers it explicitly.
-    [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-      if (settings.authorizationStatus == UNAuthorizationStatusDenied) {
-        fprintf(stderr, "denied\n");
-        fflush(stderr);
-        writeReport(reportPath, @"denied");
-        exit(2);
-      }
-      if (settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
-        fprintf(stderr, "unauthorized\n");
-        fflush(stderr);
-        writeReport(reportPath, @"unauthorized");
-        exit(4);
-      }
-      post();
-    }];
+    postNotificationRequest(
+        center,
+        delegate,
+        title,
+        subtitle,
+        body,
+        sound,
+        bundleId,
+        focusUrl,
+        url,
+        identifier,
+        reportPath,
+        YES);
 
     pump(timeout);
   }
