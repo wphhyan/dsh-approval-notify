@@ -6,7 +6,7 @@ Agent 停下来等你时，弹一条 macOS 通知中心横幅：工具审批、a
 
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
 [![npm](https://img.shields.io/npm/v/@wphhyan/dsh-approval-notify?color=CB3837)](https://www.npmjs.com/package/@wphhyan/dsh-approval-notify)
-![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.1-4B6BFB)
+![DSH](https://img.shields.io/badge/DSH-0.3.x%20%7C%200.4.x-4B6BFB)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 ![CI](https://github.com/wphhyan/dsh-approval-notify/actions/workflows/ci.yml/badge.svg)
 
@@ -21,7 +21,7 @@ Agent 停下来等你时，弹一条 macOS 通知中心横幅：工具审批、a
 
 ## 安装
 
-需要 macOS 和 DSH `^0.3.0-rc.1`。
+需要 macOS 和 DSH `^0.3.0-rc.1 || ^0.4.0-rc.1`。
 
 ```sh
 dsh plugin --profile <profile> add github:wphhyan/dsh-approval-notify
@@ -54,7 +54,7 @@ npm 包名是 `@wphhyan/dsh-approval-notify`：`dsh-approval-notify` 这个无�
 - **点击切回**关闭，或手动开启「允许退回『脚本编辑器』通道」时，才会退回 `osascript display notification`：无需授权，但 macOS 会把横幅归到 **「脚本编辑器 / Script Editor」** 名下，且不能点击。若「点击切回」开启且兜底开关保持关闭，helper 未授权、失败或缺失时不会弹出「脚本编辑器」横幅（若开启了提示音，会通过 `afplay` 播放一次兜底提示音）。
 - 两种通道都需要系统通知权限与未开启专注模式；被静音时都会静默丢弃。
 - **helper 会复制到稳定目录**：首次使用时复制到 `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` 并向 LaunchServices 注册，插件升级时会按版本标记自动同步更新，避免升级后旧横幅点不开；卸载插件不会自动删除该目录，如需彻底清理可手动移除。
-- **点击直达来源会话**：DSH 0.3.x 没有会话级深链接，因此 helper 把被点击横幅的通知标识追加到 `~/Library/Application Support/dsh-approval-notify/clicks.jsonl`（权限 `0600`，只含标识与时间）。Host 监听新增记录并映射回来源会话（审批、提问、出错对应各自会话；多条「完成」合并时指向最近完成的会话），写入一次性 `focusRequest`；前端收到设置更新事件后调用 DSH 自带的 `uiWorkspace.openSession(sessionId)` 切换会话，不需要常驻轮询。自检通知、未知或过期标识只聚焦 DSH；前端没有 `uiWorkspace` 或会话已不存在时也安全退回只聚焦。映射只保存在当前 Host 进程内，DSH 重启前的旧横幅只能聚焦。
+- **点击直达来源会话**：DSH 0.3.x / 0.4.x 没有会话级深链接，因此 helper 把被点击横幅的通知标识追加到 `~/Library/Application Support/dsh-approval-notify/clicks.jsonl`（权限 `0600`，只含标识与时间）。Host 监听新增记录并映射回来源会话（审批、提问、出错对应各自会话；多条「完成」合并时指向最近完成的会话），写入一次性 `focusRequest`；前端收到设置更新事件后调用 DSH 自带的 `uiWorkspace.openSession(sessionId)` 切换会话，不需要常驻轮询。自检通知、未知或过期标识只聚焦 DSH；前端没有 `uiWorkspace` 或会话已不存在时也安全退回只聚焦。映射只保存在当前 Host 进程内，DSH 重启前的旧横幅只能聚焦。
 - 退出码 0 只代表通知服务**接受了请求**，不代表你看见了：专注模式、在系统设置里把「DSH Notify」（或兼容通道的「脚本编辑器」）静音、锁屏，都会静默丢弃。插件如实写"已提交"，不假装"已送达"。
 - 仅 macOS。其他平台上工具会报告渠道不可用。
 - 在「完全访问」权限模式下永远不会触发审批提醒：它直接拒绝需要审批的操作，根本不存在要广播的请求。要验证这条通道，切到「只读」或「工作区写入」。

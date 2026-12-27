@@ -7,8 +7,10 @@ import { fileURLToPath } from 'node:url'
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
-test('declares the DSH 0.3 runtime it was migrated for', () => {
-  assert.match(manifest.engines?.dsh ?? '', /0\.3\.0-rc\.1/)
+test('declares the DSH 0.3 and 0.4 runtimes it supports', () => {
+  const range = manifest.engines?.dsh ?? ''
+  assert.match(range, /\^0\.3\.0-rc\.1/)
+  assert.match(range, /\^0\.4\.0-rc\.1/)
 })
 
 test('declares a bundle patch and a web client half', () => {
@@ -22,6 +24,7 @@ test('ships every runtime file the manifest references', () => {
     'index.js',
     'client.js',
     'lib/exec.js',
+    'lib/platform.js',
     'lib/notify.js',
     'lib/click-bridge.js',
     'lib/state.js',

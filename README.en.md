@@ -6,7 +6,7 @@ Raises a macOS Notification Center banner at the four moments an agent stops and
 
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
 [![npm](https://img.shields.io/npm/v/@wphhyan/dsh-approval-notify?color=CB3837)](https://www.npmjs.com/package/@wphhyan/dsh-approval-notify)
-![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.1-4B6BFB)
+![DSH](https://img.shields.io/badge/DSH-0.3.x%20%7C%200.4.x-4B6BFB)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 ![CI](https://github.com/wphhyan/dsh-approval-notify/actions/workflows/ci.yml/badge.svg)
 
@@ -21,7 +21,7 @@ The approval and question events are Cordis waterfalls: the plugin registers wit
 
 ## Install
 
-Requires macOS and DSH `^0.3.0-rc.1`.
+Requires macOS and DSH `^0.3.0-rc.1 || ^0.4.0-rc.1`.
 
 ```sh
 dsh plugin --profile <profile> add github:wphhyan/dsh-approval-notify
@@ -54,7 +54,7 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 - Delivery falls back to `osascript display notification` only when **clickable** is turned off or **Allow Script Editor fallback** is explicitly enabled: no permission prompt, but macOS attributes the banner to **Script Editor** (「脚本编辑器」) and it cannot be clicked. When **clickable** is on and the fallback switch stays off, an unauthorized, failed, or missing helper never posts a Script Editor banner (if sound is on, a single fallback tone is played via `afplay`).
 - Both channels require macOS notification permission and an inactive Focus mode; muted entries are dropped silently.
 - **The helper is copied to a stable directory**: the first run copies it to `~/Library/Application Support/dsh-approval-notify/DSHNotify.app` and registers it with LaunchServices, and plugin upgrades automatically refresh it using the stored version marker so older banners keep working; uninstalling the plugin does not remove that directory automatically, so delete it manually if you want a full cleanup.
-- **A click opens the originating Session**: DSH 0.3.x has no Session-level deep link, so the helper appends the clicked banner's notification identifier to `~/Library/Application Support/dsh-approval-notify/clicks.jsonl` (mode `0600`, containing only the identifier and timestamp). The Host tails new records and maps the identifier back to the Session that raised it (approvals, questions and errors open their own Session; a coalesced finish banner opens the most recently finished one), then publishes a one-shot `focusRequest`. On the settings invalidation event the client calls DSH's own `uiWorkspace.openSession(sessionId)` and acknowledges with `focusAck` — no always-on polling. Self-check notices, unknown or expired identifiers only focus DSH; a missing `uiWorkspace` or Session falls back safely to focusing. The mapping lives in the current Host process, so banners older than a DSH restart only focus.
+- **A click opens the originating Session**: DSH 0.3.x / 0.4.x has no Session-level deep link, so the helper appends the clicked banner's notification identifier to `~/Library/Application Support/dsh-approval-notify/clicks.jsonl` (mode `0600`, containing only the identifier and timestamp). The Host tails new records and maps the identifier back to the Session that raised it (approvals, questions and errors open their own Session; a coalesced finish banner opens the most recently finished one), then publishes a one-shot `focusRequest`. On the settings invalidation event the client calls DSH's own `uiWorkspace.openSession(sessionId)` and acknowledges with `focusAck` — no always-on polling. Self-check notices, unknown or expired identifiers only focus DSH; a missing `uiWorkspace` or Session falls back safely to focusing. The mapping lives in the current Host process, so banners older than a DSH restart only focus.
 - Exit code 0 means the notification server **accepted the request**, not that you saw it. Focus modes, muting **DSH Notify** (or **Script Editor** for the fallback channel) in System Settings, or a locked screen drop it silently, so the plugin reports "submitted" instead of "seen".
 - macOS only. On other platforms the tool reports the channel as unavailable.
 - Approval reminders never appear under the `full-access` preset: it rejects approval-requiring calls outright, so no request exists to announce. Switch to read-only or workspace-write to exercise that channel.

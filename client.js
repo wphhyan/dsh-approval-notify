@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
     const NS = 'approval-notify'
 
     /**
-     * Unwrap the DSH 0.3 gateway RemoteResult (`{ ok, value }` / `{ ok, error }`).
+     * Unwrap the DSH 0.3/0.4 gateway RemoteResult (`{ ok, value }` / `{ ok, error }`).
      * Older hosts and test doubles may return the raw value instead.
      * @param {unknown} result - value returned by a remote settings call.
      * @returns {unknown} the value, or the raw result when it is not a RemoteResult.
@@ -1083,6 +1083,9 @@ window.__ModuleLoader__.load({
     }
 
     return {
+      // Keep dot notation for dual compatibility: DSH 0.3.x (cordis@4.2) registers
+      // `remote.settings`, while DSH 0.4.x (cordis@4.3) normalizes `.` → `:` via
+      // `normalizeServiceName` so both runtimes resolve `remote:settings`.
       inject: ['slots', 'remote', 'remote.settings'],
       apply(ctx) {
         // `ctx.remote` is a service property and throws unless injected; the
@@ -1108,7 +1111,7 @@ window.__ModuleLoader__.load({
             try { locale = ctx.locale } catch {}
           }
           if (locale !== undefined && typeof locale.register === 'function') {
-            // 0.3.x keeps the untyped three-argument form for namespaces outside
+            // 0.3.x / 0.4.x keep the untyped three-argument form for namespaces outside
             // LocaleNamespaceMap; register both baseline locales explicitly.
             const register = () => {
               const disposers = [
@@ -1413,7 +1416,7 @@ window.__ModuleLoader__.load({
 
         const Page = props => h(PageView, { ...props, remote, t, locale, onSyncLocale: reportLocale, onOpenSession: openClickedSession })
 
-        // DSH 0.3.x: the row's configure page on the Plugins page and a
+        // DSH 0.3.x / 0.4.x: the row's configure page on the Plugins page and a
         // Settings navigation entry. Both receive the standard slot props.
         ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
           name: 'plugins.row.config',
