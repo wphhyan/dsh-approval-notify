@@ -223,12 +223,14 @@ export function apply(ctx, config) {
   // Native clicks carry only the notification identifier. The helper appends it
   // to CLICK_EVENTS_FILE; resolve it here to the session that produced the banner
   // and publish a volatile focusRequest for the renderer half.
-  const stopClickWatcher = createClickWatcher({
-    file: CLICK_EVENTS_FILE,
-    onIdentifier: (identifier, record) => { controller.handleClick(identifier, record?.action) },
-    trace,
-  })
-  ctx.effect(() => () => stopClickWatcher())
+  if (isSupported()) {
+    const stopClickWatcher = createClickWatcher({
+      file: CLICK_EVENTS_FILE,
+      onIdentifier: (identifier, record) => { controller.handleClick(identifier, record?.action) },
+      trace,
+    })
+    ctx.effect(() => () => stopClickWatcher())
+  }
 
   let lastFocusAck = ''
   const waterfall = announce => (request, next) => {

@@ -395,3 +395,10 @@ test('client.js renders grouped switches, tone preview buttons, and clickable hi
   assert.match(clientSource, /clearMutedSessionsNow/)
   assert.match(clientSource, /mutedSessionsCount > 0/)
 })
+
+test('client.js PageView subscribes to settings/document-updated for live passive refresh', () => {
+  assert.match(clientSource, /return async \(fresh = false\) => \{/)
+  assert.match(clientSource, /describeNamespace\(settings, fresh\)/)
+  assert.match(clientSource, /if \(busyRef\.current \|\| !mountedRef\.current\) return/)
+  assert.match(clientSource, /if \(mountedRef\.current && !busyRef\.current\) void load\(true\)/)
+})

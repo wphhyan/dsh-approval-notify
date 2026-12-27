@@ -458,7 +458,7 @@ window.__ModuleLoader__.load({
      * @param {(key: string, variables?: object) => string} t - translator.
      */
     function createLoader(remote, onView, onError, t) {
-      return async () => {
+      return async (fresh = false) => {
         let settings
         try {
           settings = remote()?.settings
@@ -471,7 +471,7 @@ window.__ModuleLoader__.load({
           return false
         }
         try {
-          const view = await describeNamespace(settings)
+          const view = await describeNamespace(settings, fresh)
           if (view === undefined) {
             onError(fill(t('errorNoNamespace'), { ns: NS }))
             return false
@@ -592,12 +592,19 @@ window.__ModuleLoader__.load({
       const [confirmReset, setConfirmReset] = useState(false)
       const [, setLocaleRevision] = useState(0)
       const mountedRef = useRef(true)
+      const busyRef = useRef(false)
       const resetConfirmTimerRef = useRef(null)
+      const passiveRefreshTimerRef = useRef(null)
 
       useEffect(() => () => {
         mountedRef.current = false
         if (resetConfirmTimerRef.current !== null) clearTimeout(resetConfirmTimerRef.current)
+        if (passiveRefreshTimerRef.current !== null) clearTimeout(passiveRefreshTimerRef.current)
       }, [])
+
+      useEffect(() => {
+        busyRef.current = busy
+      }, [busy])
 
       // `bind()` reads the active locale at call time, but React needs a
       // subscription to re-render the mounted page when the user switches
@@ -635,6 +642,36 @@ window.__ModuleLoader__.load({
           })
         }
       }, [load, onSyncLocale])
+
+      // Keep counters, history, and the unmute button fresh while the settings
+      // page stays open and background notifications or banner actions arrive.
+      useEffect(() => {
+        let service
+        try {
+          service = remote()
+        } catch {
+          return undefined
+        }
+        if (service === undefined || typeof service.$on !== 'function') return undefined
+        const dispose = service.$on('settings/document-updated', ns => {
+          if (typeof ns === 'string' && ns !== '' && ns !== NS) return
+          if (busyRef.current || !mountedRef.current) return
+          if (passiveRefreshTimerRef.current !== null) clearTimeout(passiveRefreshTimerRef.current)
+          passiveRefreshTimerRef.current = setTimeout(() => {
+            passiveRefreshTimerRef.current = null
+            if (mountedRef.current && !busyRef.current) void load(true)
+          }, 250)
+        })
+        return () => {
+          if (passiveRefreshTimerRef.current !== null) {
+            clearTimeout(passiveRefreshTimerRef.current)
+            passiveRefreshTimerRef.current = null
+          }
+          if (typeof dispose === 'function') {
+            try { dispose() } catch {}
+          }
+        }
+      }, [remote, load])
 
       const parseStatusMeta = raw => {
         if (typeof raw !== 'string' || raw === '') return null
@@ -761,6 +798,7 @@ window.__ModuleLoader__.load({
         const triggered = ACTION_KEYS.filter(key => patch[key] === true)
         const previewing = typeof patch.previewToneRequest === 'string' && patch.previewToneRequest !== ''
         const activeAction = triggered[0] ?? (previewing ? 'previewTone' : null)
+        busyRef.current = true
         setBusy(true)
         setPendingAction(activeAction)
         setFeedback(null)
@@ -829,6 +867,7 @@ window.__ModuleLoader__.load({
             setFeedback({ tone: 'error', message })
           }
         } finally {
+          busyRef.current = false
           if (mountedRef.current) {
             setBusy(false)
             setPendingAction(null)

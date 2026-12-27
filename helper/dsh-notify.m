@@ -278,6 +278,7 @@ static void postNotificationRequest(
     NSString *focusUrl,
     NSString *url,
     NSString *identifier,
+    NSString *locale,
     NSString *reportPath,
     BOOL exitOnFailure) {
   if ([url length] > 0) {
@@ -296,13 +297,14 @@ static void postNotificationRequest(
   if ([resolvedFocusUrl length] > 0) userInfo[@"focusUrl"] = resolvedFocusUrl;
   if ([url length] > 0) userInfo[@"url"] = url;
 
+  BOOL isChinese = ([locale length] > 0 && [[locale lowercaseString] hasPrefix:@"zh"]);
   NSString *notifyId = [identifier length] > 0 ? identifier : [[NSUUID UUID] UUIDString];
   void (^post)(void) = ^{
     UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
     content.title = title ?: @"";
     if ([subtitle length] > 0) content.subtitle = subtitle;
     content.body = body ?: @"";
-    content.categoryIdentifier = @"DSH_OPEN";
+    content.categoryIdentifier = isChinese ? @"DSH_OPEN_ZH" : @"DSH_OPEN";
     content.userInfo = userInfo;
     if ([sound length] > 0) content.sound = [UNNotificationSound soundNamed:sound];
     UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:notifyId
@@ -361,6 +363,7 @@ int main(int argc, const char *argv[]) {
     NSString *url = nil;
     NSString *urlFile = nil;
     NSString *identifier = nil;
+    NSString *locale = nil;
     NSString *clickFile = nil;
     NSString *lastUrlFile = nil;
     NSString *inboxDir = nil;
@@ -384,6 +387,7 @@ int main(int argc, const char *argv[]) {
       else if ((value = valueAfter(args, &i, @"--url")) != nil) url = value;
       else if ((value = valueAfter(args, &i, @"--url-file")) != nil) urlFile = value;
       else if ((value = valueAfter(args, &i, @"--identifier")) != nil) identifier = value;
+      else if ((value = valueAfter(args, &i, @"--locale")) != nil) locale = value;
       else if ((value = valueAfter(args, &i, @"--click-file")) != nil) clickFile = value;
       else if ((value = valueAfter(args, &i, @"--last-url-file")) != nil) lastUrlFile = value;
       else if ((value = valueAfter(args, &i, @"--inbox")) != nil) inboxDir = value;
@@ -398,13 +402,22 @@ int main(int argc, const char *argv[]) {
     }
 
     // Explicit actions let the user jump to DSH or mute the noisy session for 10m.
-    UNNotificationAction *openAction =
+    UNNotificationAction *openActionEn =
         [UNNotificationAction actionWithIdentifier:@"OPEN" title:@"Open DSH" options:0];
-    UNNotificationAction *muteAction =
+    UNNotificationAction *muteActionEn =
         [UNNotificationAction actionWithIdentifier:@"MUTE_10M" title:@"Mute session 10m" options:0];
-    UNNotificationCategory *category =
+    UNNotificationCategory *categoryEn =
         [UNNotificationCategory categoryWithIdentifier:@"DSH_OPEN"
-                                              actions:@[ openAction, muteAction ]
+                                              actions:@[ openActionEn, muteActionEn ]
+                                    intentIdentifiers:@[]
+                                              options:UNNotificationCategoryOptionNone];
+    UNNotificationAction *openActionZh =
+        [UNNotificationAction actionWithIdentifier:@"OPEN" title:@"打开 DSH" options:0];
+    UNNotificationAction *muteActionZh =
+        [UNNotificationAction actionWithIdentifier:@"MUTE_10M" title:@"静音此会话 10 分钟" options:0];
+    UNNotificationCategory *categoryZh =
+        [UNNotificationCategory categoryWithIdentifier:@"DSH_OPEN_ZH"
+                                              actions:@[ openActionZh, muteActionZh ]
                                     intentIdentifiers:@[]
                                               options:UNNotificationCategoryOptionNone];
 
@@ -428,7 +441,7 @@ int main(int argc, const char *argv[]) {
 
     UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
     center.delegate = delegate;
-    [center setNotificationCategories:[NSSet setWithObject:category]];
+    [center setNotificationCategories:[NSSet setWithObjects:categoryEn, categoryZh, nil]];
 
     if ([dismissId length] > 0) {
       [center removeDeliveredNotificationsWithIdentifiers:@[ dismissId ]];
@@ -540,6 +553,7 @@ int main(int argc, const char *argv[]) {
                 stringField(cmd, @"focusUrl"),
                 stringField(cmd, @"url"),
                 stringField(cmd, @"identifier"),
+                stringField(cmd, @"locale"),
                 cmdReport,
                 NO);
           }
@@ -632,6 +646,7 @@ int main(int argc, const char *argv[]) {
         focusUrl,
         url,
         identifier,
+        locale,
         reportPath,
         YES);
 

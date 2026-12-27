@@ -599,3 +599,14 @@ test('coalesced finishes filter out muted sessions without swallowing unmuted on
   assert.match(h.controller.getSnapshot().lastSkip, /临时静音|temporarily muted/u)
   h.controller.dispose()
 })
+
+test('deliver receives active clientLocale for localized banner quick actions', async () => {
+  const h = createHarness({ config: { clientLocale: 'zh' } })
+  await h.controller.announceApproval({ callId: 'loc-zh', toolName: 'bash', agent: { id: 's-1' } })
+  assert.equal(h.deliveries.at(-1).options.locale, 'zh')
+
+  h.config.clientLocale = 'en'
+  await h.controller.announceApproval({ callId: 'loc-en', toolName: 'bash', agent: { id: 's-2' } })
+  assert.equal(h.deliveries.at(-1).options.locale, 'en')
+  h.controller.dispose()
+})
