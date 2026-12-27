@@ -550,3 +550,52 @@ test('clickTargets expire after 24 hours TTL', async () => {
   assert.equal(h.controller.handleClick(id), false)
   h.controller.dispose()
 })
+
+test('coalesced finishes filter out muted sessions without swallowing unmuted ones', async () => {
+  const h = createHarness()
+  const mutedId = await h.controller.announceApproval({
+    callId: 'cf-mute',
+    toolName: 'bash',
+    agent: { id: 'session-muted' },
+  })
+  assert.equal(h.controller.handleClick(mutedId, 'MUTE_10M'), true)
+
+  // Case 1: muted finishes before unmuted -> only unmuted is delivered.
+  h.controller.onSessionStatus('session-muted', true)
+  h.controller.onSessionStatus('session-open-1', true)
+  h.controller.onSessionStatus('session-muted', false)
+  h.controller.onSessionStatus('session-open-1', false)
+  await h.controller.flushFinishes()
+  let last = h.deliveries.at(-1)
+  assert.equal(h.controller.handleClick(last.id), true)
+  assert.equal(JSON.parse(h.config.focusRequest).sessionId, 'session-open-1')
+  assert.equal(h.getState().finishes, 1)
+
+  // Case 2: unmuted finishes before muted -> muted must NOT swallow unmuted.
+  h.setNow(h.getNow() + 10000)
+  h.controller.onSessionStatus('session-open-2', true)
+  h.controller.onSessionStatus('session-muted', true)
+  h.controller.onSessionStatus('session-open-2', false)
+  h.controller.onSessionStatus('session-muted', false)
+  await h.controller.flushFinishes()
+  last = h.deliveries.at(-1)
+  assert.equal(h.controller.handleClick(last.id), true)
+  assert.equal(JSON.parse(h.config.focusRequest).sessionId, 'session-open-2')
+  assert.equal(h.getState().finishes, 2)
+
+  // Case 3: session enters batch and gets muted before flush -> skipped cleanly.
+  h.setNow(h.getNow() + 10000)
+  const lateMuteId = await h.controller.announceApproval({
+    callId: 'cf-late-mute',
+    toolName: 'bash',
+    agent: { id: 'session-late' },
+  })
+  const deliveriesBefore = h.deliveries.length
+  h.controller.onSessionStatus('session-late', true)
+  h.controller.onSessionStatus('session-late', false)
+  assert.equal(h.controller.handleClick(lateMuteId, 'MUTE_10M'), true)
+  await h.controller.flushFinishes()
+  assert.equal(h.deliveries.length, deliveriesBefore)
+  assert.match(h.controller.getSnapshot().lastSkip, /临时静音|temporarily muted/u)
+  h.controller.dispose()
+})

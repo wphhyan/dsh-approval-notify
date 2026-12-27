@@ -30,7 +30,22 @@
 
 #import <Cocoa/Cocoa.h>
 #import <UserNotifications/UserNotifications.h>
+#import <stdatomic.h>
 #import <sys/file.h>
+
+/// Thread-safe daemon activity timestamp shared between the main run loop and
+/// background UNUserNotificationCenter delegate callbacks.
+static _Atomic double gDaemonLastActivity = 0.0;
+
+static NSString *stringField(NSDictionary *dict, NSString *key) {
+  id val = dict[key];
+  return [val isKindOfClass:[NSString class]] ? (NSString *)val : nil;
+}
+
+static double numberField(NSDictionary *dict, NSString *key) {
+  id val = dict[key];
+  return [val isKindOfClass:[NSNumber class]] ? [val doubleValue] : 0.0;
+}
 
 /// Authorization values printed by `--status`:
 /// 0 not determined, 1 denied, 2 authorized, 3 provisional, 4 ephemeral.
@@ -87,6 +102,7 @@ static NSString *loadLastUrl(NSString *lastUrlFile) {
 @property (nonatomic, assign) BOOL daemonMode;
 @property (nonatomic, copy) void (^onActivity)(void);
 - (void)activateTarget;
+- (void)activateWithBundleId:(NSString *)bundleId focusUrl:(NSString *)focusUrl url:(NSString *)url;
 - (void)reportClick:(NSString *)clickId action:(NSString *)action;
 @end
 
@@ -122,10 +138,14 @@ static NSString *loadLastUrl(NSString *lastUrlFile) {
 }
 
 - (void)activateTarget {
+  [self activateWithBundleId:self.bundleId focusUrl:self.focusUrl url:self.url];
+}
+
+- (void)activateWithBundleId:(NSString *)bundleId focusUrl:(NSString *)focusUrl url:(NSString *)url {
   BOOL running = NO;
-  if ([self.bundleId length] > 0) {
+  if ([bundleId length] > 0) {
     NSArray<NSRunningApplication *> *apps =
-        [NSRunningApplication runningApplicationsWithBundleIdentifier:self.bundleId];
+        [NSRunningApplication runningApplicationsWithBundleIdentifier:bundleId];
     for (NSRunningApplication *app in apps) {
       BOOL activated = NO;
       if (@available(macOS 14.0, *)) {
@@ -147,12 +167,12 @@ static NSString *loadLastUrl(NSString *lastUrlFile) {
   // the window, so invoke it even when the process is running in case the window
   // was minimized or closed.
   BOOL openedFocusUrl = NO;
-  if ([self.focusUrl length] > 0) {
-    NSURL *focus = [NSURL URLWithString:self.focusUrl];
+  if ([focusUrl length] > 0) {
+    NSURL *focus = [NSURL URLWithString:focusUrl];
     if (focus != nil) openedFocusUrl = [[NSWorkspace sharedWorkspace] openURL:focus];
   }
   if (running || openedFocusUrl) return;
-  NSString *webUrl = [self.url length] > 0 ? self.url : loadLastUrl(self.lastUrlFile);
+  NSString *webUrl = [url length] > 0 ? url : loadLastUrl(self.lastUrlFile);
   if ([webUrl length] > 0) {
     NSURL *target = [NSURL URLWithString:webUrl];
     if (target != nil) [[NSWorkspace sharedWorkspace] openURL:target];
@@ -194,6 +214,12 @@ static NSString *loadLastUrl(NSString *lastUrlFile) {
   // Record which banner was clicked before activating DSH. This path runs both
   // in the posting/daemon process (warm click) and in a fresh process macOS
   // launches for a banner whose poster already exited (cold click).
+  NSDictionary *info = response.notification.request.content.userInfo;
+  NSString *respBundleId = stringField(info, @"bundleId") ?: self.bundleId;
+  NSString *infoUrl = stringField(info, @"url");
+  NSString *respUrl = infoUrl ?: self.url;
+  NSString *infoFocus = stringField(info, @"focusUrl");
+  NSString *respFocusUrl = infoFocus != nil ? infoFocus : (infoUrl == nil ? self.focusUrl : nil);
   [self reportClick:clickId action:@"OPEN"];
   completionHandler();
   // The system foregrounds this helper for a banner click right after the
@@ -201,7 +227,7 @@ static NSString *loadLastUrl(NSString *lastUrlFile) {
   // in DSH rather than in the invisible helper.
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
                  dispatch_get_main_queue(), ^{
-    [self activateTarget];
+    [self activateWithBundleId:respBundleId focusUrl:respFocusUrl url:respUrl];
     if (!self.daemonMode) {
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
                      dispatch_get_main_queue(), ^{
@@ -226,11 +252,6 @@ static NSString *valueAfter(NSArray<NSString *> *args, NSUInteger *index, NSStri
 static void writeReport(NSString *path, NSString *line) {
   if ([path length] == 0) return;
   [line writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
-}
-
-static NSString *stringField(NSDictionary *dict, NSString *key) {
-  id val = dict[key];
-  return [val isKindOfClass:[NSString class]] ? (NSString *)val : nil;
 }
 
 /// Keep the run loop alive briefly so a completion handler can fire.
@@ -262,11 +283,18 @@ static void postNotificationRequest(
   if ([url length] > 0) {
     saveLastUrl(url, delegate.lastUrlFile);
   }
-  delegate.bundleId = [bundleId length] > 0 ? bundleId : kDefaultBundleId;
+  NSString *resolvedBundleId = [bundleId length] > 0 ? bundleId : kDefaultBundleId;
+  BOOL desktopRunningAtPost = ([resolvedBundleId length] > 0
+      && [[NSRunningApplication runningApplicationsWithBundleIdentifier:resolvedBundleId] count] > 0);
+  NSString *resolvedFocusUrl = (!desktopRunningAtPost && [url length] > 0) ? nil : focusUrl;
+  delegate.bundleId = resolvedBundleId;
   delegate.url = url;
-  BOOL desktopRunningAtPost = ([delegate.bundleId length] > 0
-      && [[NSRunningApplication runningApplicationsWithBundleIdentifier:delegate.bundleId] count] > 0);
-  delegate.focusUrl = (!desktopRunningAtPost && [url length] > 0) ? nil : focusUrl;
+  delegate.focusUrl = resolvedFocusUrl;
+
+  NSMutableDictionary *userInfo = [NSMutableDictionary dictionary];
+  userInfo[@"bundleId"] = resolvedBundleId;
+  if ([resolvedFocusUrl length] > 0) userInfo[@"focusUrl"] = resolvedFocusUrl;
+  if ([url length] > 0) userInfo[@"url"] = url;
 
   NSString *notifyId = [identifier length] > 0 ? identifier : [[NSUUID UUID] UUIDString];
   void (^post)(void) = ^{
@@ -275,6 +303,7 @@ static void postNotificationRequest(
     if ([subtitle length] > 0) content.subtitle = subtitle;
     content.body = body ?: @"";
     content.categoryIdentifier = @"DSH_OPEN";
+    content.userInfo = userInfo;
     if ([sound length] > 0) content.sound = [UNNotificationSound soundNamed:sound];
     UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:notifyId
                                                                          content:content
@@ -456,10 +485,10 @@ int main(int argc, const char *argv[]) {
 
       [NSApp finishLaunching];
 
-      __block NSDate *lastActivity = [NSDate date];
+      atomic_store(&gDaemonLastActivity, CFAbsoluteTimeGetCurrent());
       double idleLimit = timeout > 0.5 ? timeout : 120.0;
       delegate.onActivity = ^{
-        lastActivity = [NSDate date];
+        atomic_store(&gDaemonLastActivity, CFAbsoluteTimeGetCurrent());
       };
 
       void (^drainInbox)(void) = ^{
@@ -472,7 +501,7 @@ int main(int argc, const char *argv[]) {
           NSData *data = [NSData dataWithContentsOfFile:fullPath];
           [fm removeItemAtPath:fullPath error:nil];
           if (data == nil) continue;
-          lastActivity = [NSDate date];
+          atomic_store(&gDaemonLastActivity, CFAbsoluteTimeGetCurrent());
           id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
           if (![parsed isKindOfClass:[NSDictionary class]]) continue;
           NSDictionary *cmd = (NSDictionary *)parsed;
@@ -492,6 +521,12 @@ int main(int argc, const char *argv[]) {
             }
             writeReport(cmdReport, @"ok");
           } else if ([type isEqualToString:@"post"]) {
+            double createdAtMs = numberField(cmd, @"createdAt");
+            double nowMs = [[NSDate date] timeIntervalSince1970] * 1000.0;
+            if (createdAtMs > 0.0 && (nowMs - createdAtMs) > 60000.0) {
+              writeReport(cmdReport, @"error expired");
+              continue;
+            }
             NSString *cmdClickFile = stringField(cmd, @"clickFile");
             if ([cmdClickFile length] > 0) delegate.clickFile = cmdClickFile;
             postNotificationRequest(
@@ -526,7 +561,7 @@ int main(int argc, const char *argv[]) {
       }
 
       drainInbox();
-      while ([[NSDate date] timeIntervalSinceDate:lastActivity] < idleLimit) {
+      while ((CFAbsoluteTimeGetCurrent() - atomic_load(&gDaemonLastActivity)) < idleLimit) {
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
         drainInbox();
       }

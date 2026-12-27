@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { TONES, escapeAppleScript, notificationScript, resolveFallbackSoundFile, truncate } from '../lib/notify.js'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { HELPER_REPORTS_DIR, TONES, escapeAppleScript, notificationScript, resolveFallbackSoundFile, truncate } from '../lib/notify.js'
+
+const notifySource = fs.readFileSync(path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'lib', 'notify.js'), 'utf8')
 
 test('truncate flattens whitespace and bounds the banner body', () => {
   assert.equal(truncate('  a\n\nb\tc  '), 'a b c')
@@ -51,4 +57,12 @@ test('resolveFallbackSoundFile matches configured system tone and falls back to 
   assert.equal(resolveFallbackSoundFile('../etc/passwd', exists), '/System/Library/Sounds/Glass.aiff')
   assert.equal(resolveFallbackSoundFile('', exists), '/System/Library/Sounds/Glass.aiff')
   assert.equal(resolveFallbackSoundFile('Basso', () => false), '')
+})
+
+test('daemon uses private reports directory, open -n, createdAt, and shutdown on upgrade', () => {
+  assert.ok(HELPER_REPORTS_DIR.endsWith(path.join('dsh-approval-notify', 'reports')))
+  assert.equal(HELPER_REPORTS_DIR.startsWith(os.tmpdir()), false)
+  assert.match(notifySource, /'-n',\s*'-g',\s*'-a',\s*helperApp\(\)/)
+  assert.match(notifySource, /createdAt:\s*Date\.now\(\)/)
+  assert.match(notifySource, /requestDaemonShutdown\(\)/)
 })
