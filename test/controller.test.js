@@ -610,3 +610,27 @@ test('deliver receives active clientLocale for localized banner quick actions', 
   assert.equal(h.deliveries.at(-1).options.locale, 'en')
   h.controller.dispose()
 })
+
+test('dsh_approval_notify tool reports mutedSessionsCount in schema output and rendered text', async () => {
+  const h = createHarness()
+  const tool = createToolDefinition({
+    controller: h.controller,
+    read: key => h.config[key],
+    isSupported: () => true,
+    getFrontmost: async () => ({ bundleId: 'com.apple.Terminal', name: 'Terminal' }),
+    refreshHelperAuthorization: async () => 'authorized',
+    helperAuthorization: () => 'authorized',
+  })
+  const id = await h.controller.announceApproval({
+    callId: 'tool-mute-1',
+    toolName: 'bash',
+    agent: { id: 'session-tool-muted' },
+  })
+  assert.equal(h.controller.handleClick(id, 'MUTE_10M'), true)
+
+  const result = await tool.execute({ action: 'status' })
+  assert.equal(result.mutedSessionsCount, 1)
+  const rendered = tool.output.render({ action: 'status' }, result)
+  assert.match(rendered[0].text, /已临时静音 1 个会话|1 session\(s\) temporarily muted/u)
+  h.controller.dispose()
+})

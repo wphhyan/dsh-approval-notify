@@ -70,19 +70,19 @@ The market install is the same package: **Plugins → Marketplace** (or **Discov
 ## Implementation
 
 - `lib/controller.js` / `lib/tool.js` / `lib/format.js` / `lib/quiet-hours.js` — Cordis-decoupled orchestration and pure logic layers with full end-to-end unit tests.
-- `lib/platform.js` — cross-platform capability abstraction and adapter registry ready for future Linux/Windows backends.
-- `lib/notify.js` — dispatches post/dismiss commands through a private `inbox` spool directory to the single-instance on-demand `helper/DSHNotify.app` daemon (`open -g -a`, reusing warm daemon instances without spawning extra processes); falls back to AppleScript + `osascript` only when click-to-focus is off or `osascriptFallback` is enabled, otherwise plays a fallback tone via `afplay` when sound is enabled.
+- `lib/platform.js` — cross-platform capability abstraction and adapter registry supporting custom adapter delegation for `deliver` / `dismiss` / `previewTone` and auth probes.
+- `lib/notify.js` — dispatches post/dismiss commands through private `inbox` / `reports` (`0700`) directories to the `flock`-guarded single-instance on-demand `helper/DSHNotify.app` daemon (`open -n -g -a`, `createdAt` 60 s expiry, graceful old-daemon `shutdown` on upgrade, auto-dismiss, and cold-click URL persistence); falls back to AppleScript + `osascript` only when click-to-focus is off or `osascriptFallback` is enabled, otherwise plays a fallback tone via `afplay` when sound is enabled.
 - `lib/click-bridge.js` — tails newly appended click records from the helper, accepting only complete JSON lines added after startup and ignoring old records or malformed lines.
-- `helper/dsh-notify.m` — Objective-C notification helper supporting `flock`-guarded single-instance `--daemon` mode (auto-exits on idle), `UNUserNotificationCenter` delivery, quick-mute action, click logging, and cold-click Web GUI recovery via `last-url.txt` (mode `0600`); `helper/build.sh` compiles universal (arm64 + x86_64) and ad-hoc signs it.
-- `lib/system.js` — non-blocking async frontmost-app and idle probes through `lsappinfo` / `ioreg` (5 s cache), plus opening the notification settings pane; `lib/exec.js` holds the shared short-lived subprocess runner.
+- `helper/dsh-notify.m` — Objective-C notification helper supporting `flock`-guarded single-instance `--daemon` mode (`_Atomic` thread-safe idle exit), `UNUserNotificationCenter` delivery, per-notification `userInfo` click routing and cold-click URL recovery, bilingual quick actions (`DSH_OPEN_ZH` / `DSH_OPEN`), and click logging; `helper/build.sh` compiles universal (arm64 + x86_64) and requires ad-hoc signing to succeed.
+- `lib/system.js` — non-blocking async frontmost-app and idle probes through `lsappinfo` / `ioreg` (5 s cache, short-circuited off macOS), plus opening the notification settings pane; `lib/exec.js` holds the shared short-lived subprocess runner.
 - `lib/state.js` — atomic counters, last event, and the recent 10-entry history under `plugin-data` (tolerating older state documents), with automatic `debug.log` rotation above 64 KB.
-- `client.js` — the settings page, reading and writing this plugin's settings namespace through `ctx.remote.settings`; listens for `settings/document-updated`, calls `uiWorkspace.openSession` on a banner click, and writes back `focusAck`.
+- `client.js` — the settings page, reading and writing this plugin's settings namespace through `ctx.remote.settings`; listens for `settings/document-updated` for live passive refresh, calls `uiWorkspace.openSession` on a banner click, and writes back `focusAck`.
 
 ## Development
 
 ```sh
 npm run check   # syntax check with node --check
-npm test        # node:test: 15 test files (94 tests) covering pure functions, platform abstraction, controller, client, click bridge, state, manifest, and helper
+npm test        # node:test: 15 test files (101 tests) covering pure functions, platform abstraction, controller, client, click bridge, state, manifest, and helper
 ```
 
 `helper/build.sh` rebuilds the universal `DSH Notify` helper with clang (macOS plus the Xcode command line tools) and stamps the `package.json` version into `CFBundleShortVersionString`. CI runs the syntax check, the unit tests and a `npm pack` file-list assertion on Ubuntu, plus a macOS job that builds the helper, verifies its signature/version and smoke-tests `--status`. Pushing a `v*` tag triggers `.github/workflows/publish.yml`, which verifies the tag matches `package.json`, runs checks and tests, publishes to npm via OIDC Trusted Publishing (with Sigstore provenance), and creates the matching GitHub Release automatically.

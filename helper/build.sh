@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Build the notification helper app from dsh-notify.m.
 #
 # The binary is compiled universal (arm64 + x86_64) so the same bundle works on
@@ -67,7 +67,7 @@ VERSION="$(node -p "require('../package.json').version" 2>/dev/null || echo 1.0)
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 echo "helper version $VERSION"
 
-codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || echo "warning: ad-hoc codesign failed; the helper still runs unsigned"
+codesign --force --deep --sign - "$APP"
 
 rm -rf build
 lipo -info "$APP/Contents/MacOS/dsh-notify"
